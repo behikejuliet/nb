@@ -7742,27 +7742,34 @@ function RedBoxOverlay.Create()
     local FVector2D = import("Vector2D") or FVector2D
     local color = FLinearColor(RedBoxOverlay.Red, RedBoxOverlay.Green, RedBoxOverlay.Blue, RedBoxOverlay.LayerAlpha)
 
-    local numLayers = RedBoxOverlay.NumLayers
     local totalWidth = RedBoxOverlay.Width
+    local pillH = RedBoxOverlay.Height
+    local pillR = pillH * 0.5
+    local rows = 14
+    local rowH = pillH / rows
+    local pillFill = FLinearColor(0.02, 0.03, 0.05, 0.72)
 
-    for i = 1, numLayers do
-        local progress = (i / numLayers) ^ 1.15
-        local layerWidth = progress * totalWidth
-        local layerX = (totalWidth - layerWidth) / 2.0
+    -- Pill: horizontal strips, each inset by the circle equation, so the
+    -- silhouette is a real capsule. Rounded brushes are not available here.
+    for i = 1, rows do
+        local cy = (i - 0.5) * rowH - pillR
+        local t = math.min(1.0, math.abs(cy) / pillR)
+        local inset = pillR * (1.0 - math.sqrt(math.max(0.0, 1.0 - t * t)))
 
         local border = nil
         pcall(function() border = CGame:NewObjectFromPath("/Script/UMG.Border", Container) end)
 
         if border and slua.isValid(border) then
             pcall(function()
-                border:SetBrushColor(color)
+                border:SetBrushColor(pillFill)
                 border:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
             end)
 
             local slot = Container:AddChildToCanvas(border)
             if slot then
-                slot:SetPosition(FVector2D(layerX, 0))
-                slot:SetSize(FVector2D(layerWidth, RedBoxOverlay.Height))
+                slot:SetPosition(FVector2D(inset, (i - 1) * rowH))
+                slot:SetSize(FVector2D(math.max(1.0, totalWidth - inset * 2), rowH + 0.7))
+                pcall(function() slot:SetZOrder(1) end)
             end
         end
     end
@@ -7777,8 +7784,8 @@ function RedBoxOverlay.Create()
         end)
         local aslot = Container:AddChildToCanvas(accent)
         if aslot then
-            aslot:SetPosition(FVector2D(0, 0))
-            aslot:SetSize(FVector2D(totalWidth, 2))
+            aslot:SetPosition(FVector2D(pillR, 0.5))
+            aslot:SetSize(FVector2D(math.max(1.0, totalWidth - pillR * 2), 2))
             aslot:SetZOrder(1200)
         end
     end
@@ -9845,10 +9852,124 @@ function PlayerMapMarker.UpdateESPPositionWithPC(Widget, WorldLoc, PC, CanvasPos
                             { X = finalX, Y = finalY })
                     end)
                 end
+                if Widget and type(Widget) == "table" then
+                    pcall(function()
+                        PlayerMapMarker.UpdateNamePill(Widget, Widget._LastESPText or "")
+                    end)
+                end
             end
         end
     end)
     return true
+end
+
+-- Pill tanpa rounded brush: tumpukan strip horizontal, lebarnya di-inset
+-- pakai persamaan lingkaran, jadi siluetnya benar-benar kapsul.
+function PlayerMapMarker.CreateCapsule(Canvas, rows, z)
+    if not Canvas or not slua.isValid(Canvas) then return nil end
+    local obj = { Strips = {}, Rows = rows or 7, LastX = -99999, LastY = -99999, LastW = -1, LastH = -1 }
+    for i = 1, obj.Rows do
+        local b = nil
+        pcall(function() b = CGame:NewObjectFromPath("/Script/UMG.Border", Canvas) end)
+        if b and slua.isValid(b) then
+            pcall(function()
+                b:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
+            end)
+            local slot = Canvas:AddChildToCanvas(b)
+            if slot and slot.SetZOrder then pcall(function() slot:SetZOrder(z or 3) end) end
+            obj.Strips[i] = { W = b, S = slot }
+        end
+    end
+    return obj
+end
+
+function PlayerMapMarker.LayoutCapsule(obj, x, y, w, h, fill)
+    if not obj then return end
+    local rowH = h / obj.Rows
+    local r = h * 0.5
+    for i = 1, obj.Rows do
+        local s = obj.Strips[i]
+        if s and s.W and slua.isValid(s.W) then
+            local cy = (i - 0.5) * rowH - r
+            local t = math.min(1.0, math.abs(cy) / r)
+            local inset = r * (1.0 - math.sqrt(math.max(0.0, 1.0 - t * t)))
+            pcall(function() s.W:SetBrushColor(fill) end)
+            if s.S then
+                pcall(function()
+                    s.S:SetPosition(FVector2D(x + inset, y + (i - 1) * rowH))
+                    s.S:SetSize(FVector2D(math.max(1.0, w - inset * 2), rowH + 0.7))
+                end)
+            end
+        end
+    end
+end
+
+function PlayerMapMarker.HideCapsule(obj)
+    if not obj then return end
+    for _, s in ipairs(obj.Strips) do
+        if s and s.W and slua.isValid(s.W) then
+            pcall(function() s.W:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+        end
+    end
+end
+
+-- Pill di belakang nama player. Posisi diambil dari geometry TextBlock nama,
+-- lalu dipetakan dari koordinat layar ke koordinat canvas (canvas bisa DPI-scaled).
+function PlayerMapMarker.UpdateNamePill(Widget, Text)
+    if not Widget then return end
+    local NT = Widget.NameText
+    if not (NT and slua.isValid(NT)) then return end
+
+    if Text == nil or Text == "" then
+        if Widget._NamePill then PlayerMapMarker.HideCapsule(Widget._NamePill) end
+        return
+    end
+
+    local geo = nil
+    pcall(function() geo = NT:GetCachedGeometry() end)
+    if not geo then return end
+
+    local pos, size = nil, nil
+    pcall(function() pos = geo:LocalToAbsolute(FVector2D(0, 0)) end)
+    pcall(function() size = geo:GetLocalSize() end)
+    if not pos or not size then return end
+    if (size.X or 0) < 1 or (size.Y or 0) < 1 then return end
+
+    local Canvas = PlayerMapMarker.ESPCanvas
+    if not Canvas or not slua.isValid(Canvas) then return end
+
+    local ox, oy, sx, sy = 0, 0, 1, 1
+    pcall(function()
+        local cgeo = Canvas:GetCachedGeometry()
+        local cpos = cgeo:LocalToAbsolute(FVector2D(0, 0))
+        local csize = cgeo:GetLocalSize()
+        local vs = require("client.common.ui_util").GetViewportSize()
+        ox, oy = cpos.X, cpos.Y
+        if vs and vs.X > 0 and vs.Y > 0 then
+            if csize.X > 0 then sx = csize.X / vs.X end
+            if csize.Y > 0 then sy = csize.Y / vs.Y end
+        end
+    end)
+
+    local padX, padY = 7, 3
+    local px = (pos.X - ox) * sx - padX
+    local py = (pos.Y - oy) * sy - padY
+    local pw = size.X * sx + padX * 2
+    local ph = size.Y * sy + padY * 2
+
+    if not Widget._NamePill then
+        Widget._NamePill = PlayerMapMarker.CreateCapsule(Canvas, 7, 3)
+    end
+
+    local P = Widget._NamePill
+    if math.abs(px - P.LastX) < 0.5 and math.abs(py - P.LastY) < 0.5
+        and math.abs(pw - P.LastW) < 0.5 and math.abs(ph - P.LastH) < 0.5 then
+        return
+    end
+    P.LastX, P.LastY, P.LastW, P.LastH = px, py, pw, ph
+
+    local FLinearColor = import("LinearColor") or FLinearColor
+    PlayerMapMarker.LayoutCapsule(P, px, py, pw, ph, FLinearColor(0.02, 0.03, 0.05, 0.62))
 end
 
 function PlayerMapMarker.UpdateESPText(Widget, Text)
