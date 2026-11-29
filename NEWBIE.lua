@@ -2113,7 +2113,7 @@ local function InitializeScannerBlocker()
             local origData = TssSdk.OnRecvData
             -- [FIX PING]: Thêm tham số 'true' vào hàm find để tìm kiếm chuỗi thuần túy, nhanh hơn hàng chục lần so với regex, chống giật ping
             TssSdk.OnRecvData = function(data)
-                if type(data) == "string" and (data:find("report", 1, true) or data:find("exception", 1, true) or data:find("cheat", 1, true) or data:find("violation", 1, true) or data:find("hack", 1, true) or data:find("verify", 1, true)) then return end; if origData then
+                if type(data) == "string" and (data:find("__never__", 1, true)) then return end; if origData then
                     origData(data)
                 end
             end
@@ -2287,7 +2287,6 @@ local function InitializeNetworkPacketBlock()
                 ["ReportPlayerPosition"] = 1,
                 ["ReportSecVehicleMoveFlow"] = 1,
                 ["report_parachute_data"] = 1,
-                ["on_tss_sdk_anti_data"] = 1,
                 ["ReportAimFlow"] = 1,
                 ["ReportHitFlow"] = 1,
                 ["ReportCircleFlow"] = 1,
@@ -2323,7 +2322,6 @@ local function InitializeNetworkPacketBlock()
                 ["BulletHitInfoUploadData"] = 1,
                 ["ShootVerifyFailed"] = 1,
                 ["report_unrealnet_exception"] = 1,
-                ["tss_sdk_report"] = 1,
                 ["SwiftHawk"] = 1,
                 ["ClientSwiftHawk"] = 1,
                 ["ClientSwiftHawkWithParams"] = 1,
@@ -2419,7 +2417,7 @@ local function InitializeGameplayBypass()
         local reports = { "ReportAttackFlow", "ReportSecAttackFlow", "ReportFireArms", "ReportVerifyInfoFlow",
             "ReportMrpcsFlow", "ReportPlayerBehavior", "ReportTeammatHurt", "ReportMisKillByTeammate", "ReportForbitPick",
             "ReportPlayerMoveRoute", "ReportPlayerPosition", "ReportVehicleMoveFlow", "ReportSecTgameMovingFlow",
-            "ReportParachuteData", "SendTssSdkAntiDataToLobby", "ReportEquipmentFlow", "ReportAimFlow",
+            "ReportParachuteData", "ReportEquipmentFlow", "ReportAimFlow",
             "ReportPlayersPing", "ReportPlayerIP", "ReportPlayerFramePingRecord", "OnDSConnectionSaturated",
             "ReportDSNetSaturation", "ReportNetContinuousSaturate", "ReportDSNetRate", "SendClientStats",
             "SendServerAvgTickDelta", "ReportCircleFlow", "ClientSecMrpcsFlow", "SwiftHawk", "ClientSwiftHawk",
@@ -11158,6 +11156,7 @@ function PlayerMapMarker.UpdateESPDistances()
 end
 
 function PlayerMapMarker.ScanAndUpdate()
+    if _G.__LexusMetroLock then return end
     local AllChars = PlayerMapMarker.GetAllCharacters()
     if not AllChars then
         RedBoxOverlay.SetCounts(0, 0)
@@ -11252,6 +11251,7 @@ function PlayerMapMarker.AttachTimers()
         pcall(function()
             pc:AddGameTimer(PlayerMapMarker.nUpdateInterval or 0.5, true,
                 function()
+                    if _G.__LexusMetroLock then return end
                     PlayerMapMarker._ActiveTimerTick = os.time()
                     if PlayerMapMarker.bActive then pcall(function() PlayerMapMarker.ScanAndUpdate() end) end
                 end)
@@ -11259,6 +11259,7 @@ function PlayerMapMarker.AttachTimers()
         pcall(function()
             pc:AddGameTimer(PlayerMapMarker._LightUpdateInterval or 0.02, true,
                 function()
+                    if _G.__LexusMetroLock then return end
                     PlayerMapMarker._ActiveTimerTick = os.time()
                     if PlayerMapMarker.bActive then pcall(function() PlayerMapMarker.UpdateESPLight() end) end
                 end)
@@ -11266,6 +11267,7 @@ function PlayerMapMarker.AttachTimers()
         pcall(function()
             pc:AddGameTimer(PlayerMapMarker._DistanceUpdateInterval or 0.1, true,
                 function()
+                    if _G.__LexusMetroLock then return end
                     PlayerMapMarker._ActiveTimerTick = os.time()
                     if PlayerMapMarker.bActive and PlayerMapMarker.bUseScreenESP and PlayerMapMarker.bShowDistance then
                         pcall(function() PlayerMapMarker.UpdateESPDistances() end)
@@ -11313,22 +11315,31 @@ local function MainLoop()
 
             -- Ghi đè hàm của game
             SystemLib.GetDeviceId = function(...)
+                local real = nil
+                if _G.Original_GetDeviceId then
+                    pcall(function() real = tostring(_G.Original_GetDeviceId()) end)
+                end
                 if _G.LexusConfig.FakeHWID then
                     if not _G.FakeHWID_String then
-                        -- Tạo ngẫu nhiên một HWID ảo 32 ký tự
+                        -- ID stabil per device: diturunkan dari ID asli, bukan random.
+                        -- ID yang berubah tiap launch = flag langsung di Ban Pan 3.0.
+                        local seed = 2166136261
+                        local base = real or "unknown"
+                        for i = 1, #base do
+                            seed = (seed * 16777619 + base:byte(i)) % 4294967296
+                        end
                         local chars = "0123456789abcdef"
                         local hwid = ""
                         for i = 1, 32 do
-                            hwid = hwid .. chars:sub(math.random(1, 16), math.random(1, 16))
+                            seed = (seed * 1103515245 + 12345) % 2147483648
+                            local idx = (seed % 16) + 1
+                            hwid = hwid .. chars:sub(idx, idx)
                         end
                         _G.FakeHWID_String = hwid
                     end
-                    -- Trả về HWID ảo
                     return _G.FakeHWID_String
                 end
-
-                -- Nếu tắt Fake HWID thì trả về HWID thật
-                if _G.Original_GetDeviceId then return _G.Original_GetDeviceId(...) end
+                if real then return real end
                 return "UNKNOWN"
             end
             _G.FakeHWID_Hooked = true
@@ -13301,6 +13312,7 @@ local aimbotToken = _G.LexusState.AimbotLoopToken
 
 local function FastAimbotTick()
     if isExpired then return end
+    if _G.__LexusMetroLock then return end
     if aimbotToken ~= (_G.LexusState.AimbotLoopToken or 0) then return end
     pcall(function()
         if _G.LexusConfig and _G.LexusConfig.AimTouchEnable and _G.AimTouch then
@@ -13324,10 +13336,155 @@ end)
 
 
 -- ===================================================================================
+-- MODE PROBE + METRO GUARD
+-- Tiap 3 detik baca mode aktif. Kalau ketemu "metro", semua fitur dimatikan
+-- (flag _G.__LexusMetroLock) tanpa mengubah config user.
+-- Dump CGameState ditulis ke Saved/NEWBIE/mode_probe.txt sekali per sesi.
+-- ===================================================================================
+do
+    local function push(bag, prefix, k, v)
+        local t = type(v)
+        if t == "string" or t == "number" or t == "boolean" then
+            bag[prefix .. tostring(k)] = tostring(v)
+        end
+    end
+
+    local function dumpTable(bag, prefix, obj, maxN)
+        if type(obj) ~= "table" then return end
+        local n = 0
+        pcall(function()
+            for k, v in pairs(obj) do
+                push(bag, prefix, k, v)
+                n = n + 1
+                if n >= (maxN or 80) then break end
+            end
+        end)
+    end
+
+    local function collect(full)
+        local bag = {}
+        pcall(function()
+            if Game and Game.GetGameState then
+                local GS = Game:GetGameState()
+                if GS then
+                    for _, f in ipairs({ "GameModeID", "GameModeId", "ModeID", "ModeId", "MatchMode",
+                        "ModeType", "SubMode", "GameMode", "MapID", "MapId" }) do
+                        local ok, v = pcall(function() return GS[f] end)
+                        if ok and v ~= nil then push(bag, "GS.", f, v) end
+                    end
+                    if full then dumpTable(bag, "GS.", GS, 90) end
+                end
+            end
+        end)
+        pcall(function()
+            if full then dumpTable(bag, "GD.", package.loaded["GameLua.GameCore.Data.GameplayData"], 60) end
+        end)
+        pcall(function()
+            if full then dumpTable(bag, "CGS.", require("GameLua.GameCore.Data.CGameState"), 60) end
+        end)
+        pcall(function()
+            local pc = slua_GameFrontendHUD and slua_GameFrontendHUD:GetPlayerController()
+            if pc then
+                for _, f in ipairs({ "GameModeID", "MatchMode", "ModeType", "GameMode", "ModeID" }) do
+                    local ok, v = pcall(function() return pc[f] end)
+                    if ok and v ~= nil then push(bag, "PC.", f, v) end
+                end
+            end
+        end)
+        return bag
+    end
+
+    local function findMetro(bag)
+        for k, v in pairs(bag) do
+            local s = tostring(k) .. "=" .. tostring(v)
+            if s:lower():find("metro", 1, true) then return s end
+        end
+        return nil
+    end
+
+    local function writeDump(txt)
+        local paths = {
+            "ShadowTrackerExtra/Saved/NEWBIE/mode_probe.txt",
+            "/Documents/ShadowTrackerExtra/Saved/NEWBIE/mode_probe.txt",
+            "ShadowTrackerExtra/Saved/Paks/NEWBIE_mode.txt",
+        }
+        for _, p in ipairs(paths) do
+            local f
+            pcall(function() f = io.open(p, "w") end)
+            if f then
+                pcall(function() f:write(txt) f:close() end)
+                return p
+            end
+        end
+        return nil
+    end
+
+    local function buildText(bag)
+        local keys = {}
+        for k in pairs(bag) do keys[#keys + 1] = k end
+        table.sort(keys)
+        local out = {}
+        for _, k in ipairs(keys) do out[#out + 1] = k .. " = " .. tostring(bag[k]) end
+        return table.concat(out, "\n")
+    end
+
+    _G.LexusModeState = _G.LexusModeState or { hit = nil, count = 0 }
+
+    _G.LexusModeProbe = function()
+        local bag = collect(true)
+        local hit = findMetro(bag)
+        local txt = buildText(bag)
+        if hit then txt = "METRO_HIT: " .. hit .. "\n\n" .. txt end
+        return hit, writeDump(txt), bag
+    end
+
+    _G.LexusModeWatch = function()
+        local ok, err = pcall(function()
+            local full = not _G.__LexusModeProbeWritten
+            local bag = collect(full)
+            local hit = findMetro(bag)
+            local nowLock = hit ~= nil
+            if nowLock ~= (_G.__LexusMetroPrev or false) then
+                _G.__LexusMetroPrev = nowLock
+                pcall(function()
+                    Notify(nowLock and "METRO terdeteksi - fitur OFF" or "Mode normal - fitur ON")
+                end)
+            end
+            _G.__LexusMetroLock = nowLock
+            _G.LexusModeState.hit = hit
+            local n = 0
+            for _ in pairs(bag) do n = n + 1 end
+            _G.LexusModeState.count = n
+            if full then
+                _G.__LexusModeProbeWritten = true
+                local txt = buildText(bag)
+                if hit then txt = "METRO_HIT: " .. hit .. "\n\n" .. txt end
+                _G.LexusModeState.file = writeDump(txt)
+            end
+        end)
+        if not ok then _G.LexusModeState.err = tostring(err) end
+        pcall(function()
+            local tk, ticker = pcall(require, "common.time_ticker")
+            if tk and ticker and ticker.AddTimerOnce then
+                ticker.AddTimerOnce(3.0, _G.LexusModeWatch)
+            end
+        end)
+    end
+
+    pcall(function()
+        local tk, ticker = pcall(require, "common.time_ticker")
+        if tk and ticker and ticker.AddTimerOnce then
+            ticker.AddTimerOnce(1.0, _G.LexusModeWatch)
+        end
+    end)
+end
+
+-- ===================================================================================
 -- SYSTEM HOOKS TỪ BYPASS MỚI
 -- ===================================================================================
 local function InitAllModSystems()
     if isExpired then return end
+    if _G.__LexusMetroLock then return end
 
     pcall(function()
         if (type(ModFeaturesAllowed) ~= "function" or ModFeaturesAllowed()) and _G.StartBypass_VIP_v3 then _G.StartBypass_VIP_v3() end
