@@ -109,6 +109,7 @@ _G.LexusConfig = _G.LexusConfig or {
     Esp9_BoxThickness = 1,
     Esp9_SkelColorVis = 2,
     Esp9_SkelColorHid = 1,
+    AimFovRing = true,           -- [FOV] tampilkan lingkaran radius aim di layar
     EspBomMaster = false,
     EspItemBom = false,
     EspActiveBom = false,
@@ -3816,6 +3817,14 @@ function _G.InitModMenuTab()
                     _G.LexusState.CustomTextData.AimFov = v
                     return true
                 end
+            },
+            {
+                Key = "ModMenu_Aimbot_FovRing",
+                UI = AliasMap.Switcher,
+                Text = T("   Tampilkan Lingkaran FOV", "   Show FOV Circle"),
+                ExpandHandle = "ModMenu_Aimbot_Ex",
+                GetFunc = function() return _G.LexusConfig.AimFovRing end,
+                SetFunc = function(c, v) _G.LexusConfig.AimFovRing = v; return true end
             },
             {
                 Key = "ModMenu_Aimbot_Recoil",
@@ -10660,6 +10669,95 @@ function PlayerMapMarker.PlaceESPLine(LineData, fromX, fromY, toX, toY, thicknes
     end
 end
 
+-- ====== FOV RING: lingkaran radius aim di layar ======
+PlayerMapMarker.FovRing = PlayerMapMarker.FovRing or { Segs = 64, Items = {}, Radius = -1, Canvas = nil }
+
+function PlayerMapMarker.EnsureFovRing()
+    local R = PlayerMapMarker.FovRing
+    if R.Canvas and Game:IsValid(R.Canvas) and PlayerMapMarker.ESPCanvas == R.Canvas and #R.Items > 0 then
+        return true
+    end
+    if not PlayerMapMarker.InitESPCanvas() then return false end
+    local canvas = PlayerMapMarker.ESPCanvas
+    if not canvas or not Game:IsValid(canvas) then return false end
+    for _, it in ipairs(R.Items) do
+        if it and it.Widget and slua.isValid(it.Widget) then
+            pcall(function() it.Widget:RemoveFromParent() end)
+            pcall(function() it.Widget:ConditionalBeginDestroy() end)
+        end
+    end
+    R.Items = {}
+    R.Canvas = canvas
+    for i = 1, R.Segs do
+        local ld = PlayerMapMarker.CreateSkeletonLineWidget()
+        if not ld then break end
+        R.Items[i] = ld
+    end
+    R.Radius = -1
+    return #R.Items > 0
+end
+
+function PlayerMapMarker.HideFovRing()
+    local R = PlayerMapMarker.FovRing
+    for _, it in ipairs(R.Items) do
+        if it and it.Widget and slua.isValid(it.Widget) then
+            pcall(function() it.Widget:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+            it.Widget._isSelfHitTestVisible = false
+        end
+    end
+end
+
+function PlayerMapMarker.UpdateFovRing()
+    local R = PlayerMapMarker.FovRing
+    if not (_G.LexusConfig and _G.LexusConfig.AimFovRing) or _G.__LexusMetroLock then
+        PlayerMapMarker.HideFovRing()
+        return
+    end
+    if not PlayerMapMarker.EnsureFovRing() then return end
+    local okU, ui_util = pcall(require, "client.common.ui_util")
+    if not okU or not ui_util or not ui_util.GetViewportSize then return end
+    local vs = ui_util.GetViewportSize()
+    if not vs or not vs.X or vs.X <= 0 then return end
+    local pct = _G.LexusState and _G.LexusState.CustomTextData and _G.LexusState.CustomTextData.AimFov or 6
+    pct = tonumber(pct) or 6
+    if pct < 1 then pct = 1 end
+    if pct > 50 then pct = 50 end
+    local radius = (pct / 100.0) * (vs.X / 2.0)
+    if math.abs(radius - R.Radius) < 0.4 then return end
+    R.Radius = radius
+    local cx, cy = vs.X * 0.5, vs.Y * 0.5
+    local n = #R.Items
+    if n < 8 then return end
+    local col = FLinearColor and FLinearColor(1.0, 0.231, 0.188, 0.60) or { R = 255, G = 59, B = 48, A = 153 }
+    local thick = 1.6
+    for i = 1, n do
+        local a0 = (i - 1) / n * 6.283185307179586
+        local a1 = i / n * 6.283185307179586
+        local it = R.Items[i]
+        if it and it.Widget and slua.isValid(it.Widget) then
+            pcall(function() it.Widget:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible) end)
+            it.Widget._isSelfHitTestVisible = true
+            PlayerMapMarker.PlaceESPLine(it,
+                cx + math.cos(a0) * radius, cy + math.sin(a0) * radius,
+                cx + math.cos(a1) * radius, cy + math.sin(a1) * radius,
+                thick, col)
+        end
+    end
+end
+
+function PlayerMapMarker.StartFovRing()
+    if PlayerMapMarker._FovRingStarted then return end
+    PlayerMapMarker._FovRingStarted = true
+    local function tick()
+        pcall(function() PlayerMapMarker.UpdateFovRing() end)
+        pcall(function()
+            local ok, ticker = pcall(require, "common.time_ticker")
+            if ok and ticker and ticker.AddTimerOnce then ticker.AddTimerOnce(0.1, tick) end
+        end)
+    end
+    tick()
+end
+
 function PlayerMapMarker.UpdateBoxESP(KeyStr, Character, PC, bOnScreen, charLoc)
     if not _G.LexusConfig.Esp9_Box then
         PlayerMapMarker.RemoveBoxESP(KeyStr)
@@ -11295,6 +11393,7 @@ function PlayerMapMarker.Start()
     PlayerMapMarker._FrameCount = 0
     PlayerMapMarker.ScanAndUpdate()
     PlayerMapMarker.AttachTimers()
+    PlayerMapMarker.StartFovRing()
 end
 
 function PlayerMapMarker.Stop()
