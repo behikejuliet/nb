@@ -2019,7 +2019,7 @@ local function InitializeMD5Bypass()
         end
         local TssSdk = package.loaded["TssSdk"] or _G.TssSdk
         if TssSdk then
-            TssSdk.GetFileMD5 = function() return "BYPASS" end; TssSdk.VerifyFileSignature = retTrue
+            TssSdk.VerifyFileSignature = retTrue
         end
         local STExtra = import("STExtraBlueprintFunctionLibrary")
         if STExtra then
@@ -2118,8 +2118,7 @@ local function InitializeScannerBlocker()
                     origData(data)
                 end
             end
-            TssSdk.SendReportInfo = nop; TssSdk.ScanMemory = retTrue; TssSdk.IsEmulator = retFalse; TssSdk.GetTssSdkReportInfo =
-                retEmptyString; TssSdk.CheckEnvironment = retTrue; TssSdk.VerifyProcess = retTrue
+            TssSdk.ScanMemory = retTrue; TssSdk.IsEmulator = retFalse; TssSdk.CheckEnvironment = retTrue; TssSdk.VerifyProcess = retTrue
         end
     end)
 end
@@ -2274,7 +2273,7 @@ end
 
 local function InitializeNetworkPacketBlock()
     pcall(function()
-        if NetUtil and NetUtil.SendPacket then
+        if NetUtil and NetUtil.SendPacket and not NetUtil.IsBypassed then
             local orig = NetUtil.SendPacket
             local blocked = {
                 ["ReportAttackFlow"] = 1,
@@ -7745,30 +7744,46 @@ function RedBoxOverlay.Create()
     local totalWidth = RedBoxOverlay.Width
     local pillH = RedBoxOverlay.Height
     local pillR = pillH * 0.5
-    local rows = 14
+    -- 1px pitch. Rounded brushes do not exist in this build, so row count is
+    -- the only anti-alias lever: 32 rows over 32px reads as a curve, 14 does not.
+    local rows = math.max(8, math.floor(pillH + 0.5))
     local rowH = pillH / rows
     local pillFill = FLinearColor(0.02, 0.03, 0.05, 0.72)
+    local pillEdge = FLinearColor(0.02, 0.03, 0.05, 0.40)
 
-    -- Pill: horizontal strips, each inset by the circle equation, so the
-    -- silhouette is a real capsule. Rounded brushes are not available here.
+    -- Exact mean of the semicircle over each row (integral form), so the
+    -- silhouette error averages to zero instead of accumulating at the tangent.
+    local insets = {}
+    do
+        local du = 2.0 / rows
+        local fPrev = -math.pi * 0.25
+        for i = 1, rows do
+            local u = -1.0 + i * du
+            if u > 1.0 then u = 1.0 end
+            local s = math.sqrt(math.max(0.0, 1.0 - u * u))
+            local fCur = 0.5 * (u * s + math.asin(u))
+            insets[i] = 1.0 - (fCur - fPrev) / du
+            fPrev = fCur
+        end
+    end
+
     for i = 1, rows do
-        local cy = (i - 0.5) * rowH - pillR
-        local t = math.min(1.0, math.abs(cy) / pillR)
-        local inset = pillR * (1.0 - math.sqrt(math.max(0.0, 1.0 - t * t)))
+        local inset = insets[i] * pillR
+        local fill = (i == 1 or i == rows) and pillEdge or pillFill
 
         local border = nil
         pcall(function() border = CGame:NewObjectFromPath("/Script/UMG.Border", Container) end)
 
         if border and slua.isValid(border) then
             pcall(function()
-                border:SetBrushColor(pillFill)
+                border:SetBrushColor(fill)
                 border:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
             end)
 
             local slot = Container:AddChildToCanvas(border)
             if slot then
                 slot:SetPosition(FVector2D(inset, (i - 1) * rowH))
-                slot:SetSize(FVector2D(math.max(1.0, totalWidth - inset * 2), rowH + 0.7))
+                slot:SetSize(FVector2D(math.max(1.0, totalWidth - inset * 2), rowH + 0.02))
                 pcall(function() slot:SetZOrder(1) end)
             end
         end
@@ -9917,7 +9932,7 @@ end
 -- lalu dipetakan dari koordinat layar ke koordinat canvas (canvas bisa DPI-scaled).
 function PlayerMapMarker.UpdateNamePill(Widget, Text)
     if not Widget then return end
-    local NT = Widget.NameText
+    local NT = Widget.NameText or Widget.TextBlock_TeamName or Widget.TextBlock_PlayerName
     if not (NT and slua.isValid(NT)) then return end
 
     if Text == nil or Text == "" then
@@ -9958,7 +9973,7 @@ function PlayerMapMarker.UpdateNamePill(Widget, Text)
     local ph = size.Y * sy + padY * 2
 
     if not Widget._NamePill then
-        Widget._NamePill = PlayerMapMarker.CreateCapsule(Canvas, 7, 3)
+        Widget._NamePill = PlayerMapMarker.CreateCapsule(Canvas, 18, 3)
     end
 
     local P = Widget._NamePill
@@ -10839,14 +10854,35 @@ function PlayerMapMarker.UpdateFovRing()
     if not okU or not ui_util or not ui_util.GetViewportSize then return end
     local vs = ui_util.GetViewportSize()
     if not vs or not vs.X or vs.X <= 0 then return end
+
+    local Canvas = PlayerMapMarker.ESPCanvas
+    if not Canvas or not slua.isValid(Canvas) then return end
+
+    -- Canvas space is not screen pixels: the HUD canvas is stretched. Derive the
+    -- per-axis scale and counter it, otherwise the ring renders as an ellipse.
+    local cw, ch = vs.X, vs.Y
+    pcall(function()
+        local g = Canvas:GetCachedGeometry()
+        local sz = g:GetLocalSize()
+        if sz and sz.X > 0 and sz.Y > 0 then cw, ch = sz.X, sz.Y end
+    end)
+    local sx = cw / vs.X
+    local sy = ch / vs.Y
+    if not sx or sx <= 0 then sx = 1 end
+    if not sy or sy <= 0 then sy = 1 end
+
     local pct = _G.LexusState and _G.LexusState.CustomTextData and _G.LexusState.CustomTextData.AimFov or 6
     pct = tonumber(pct) or 6
     if pct < 1 then pct = 1 end
     if pct > 50 then pct = 50 end
-    local radius = (pct / 100.0) * (vs.X / 2.0)
-    if math.abs(radius - R.Radius) < 0.4 then return end
-    R.Radius = radius
-    local cx, cy = vs.X * 0.5, vs.Y * 0.5
+
+    local rScreen = (pct / 100.0) * (vs.X / 2.0)
+    local rx = rScreen * sx
+    local ry = rScreen * sy
+    if math.abs(rx - R.Radius) < 0.4 and math.abs(ry - (R.RadiusY or -1)) < 0.4 then return end
+    R.Radius, R.RadiusY = rx, ry
+
+    local cx, cy = cw * 0.5, ch * 0.5
     local n = #R.Items
     if n < 8 then return end
     local col = FLinearColor and FLinearColor(1.0, 0.231, 0.188, 0.60) or { R = 255, G = 59, B = 48, A = 153 }
@@ -10859,8 +10895,8 @@ function PlayerMapMarker.UpdateFovRing()
             pcall(function() it.Widget:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible) end)
             it.Widget._isSelfHitTestVisible = true
             PlayerMapMarker.PlaceESPLine(it,
-                cx + math.cos(a0) * radius, cy + math.sin(a0) * radius,
-                cx + math.cos(a1) * radius, cy + math.sin(a1) * radius,
+                cx + math.cos(a0) * rx, cy + math.sin(a0) * ry,
+                cx + math.cos(a1) * rx, cy + math.sin(a1) * ry,
                 thick, col)
         end
     end
@@ -11548,14 +11584,18 @@ local function MainLoop()
             SystemLib.GetDeviceId = function(...)
                 local real = nil
                 if _G.Original_GetDeviceId then
-                    pcall(function() real = tostring(_G.Original_GetDeviceId()) end)
+                    pcall(function()
+                        local v = _G.Original_GetDeviceId()
+                        if v ~= nil and tostring(v) ~= "" then real = tostring(v) end
+                    end)
                 end
                 if _G.LexusConfig.FakeHWID then
                     if not _G.FakeHWID_String then
                         -- ID stabil per device: diturunkan dari ID asli, bukan random.
                         -- ID yang berubah tiap launch = flag langsung di Ban Pan 3.0.
                         local seed = 2166136261
-                        local base = real or "unknown"
+                        if not real or real == "" or real == "nil" then return real or "" end
+                        local base = real
                         for i = 1, #base do
                             seed = (seed * 16777619 + base:byte(i)) % 4294967296
                         end
@@ -13628,7 +13668,7 @@ do
 
     local function findMetro(bag)
         for k, v in pairs(bag) do
-            local s = tostring(k) .. "=" .. tostring(v)
+            local s = tostring(v)
             if s:lower():find("metro", 1, true) then return s end
         end
         return nil
@@ -20285,6 +20325,45 @@ function F.hookWeaponWear()
     end)
 end
 
+function F.hookWeaponWearReq()
+    pcall(function()
+        local wgl = require("client.slua.logic.wardrobe.logic_wardrobe_gun")
+        if not wgl or wgl._AddOutfitGunWearReqHooked then return end
+        wgl._AddOutfitGunWearReqHooked = true
+
+        -- Outfit put-on is intercepted at the REQUEST. Weapons were only hooked
+        -- at the RESPONSE, so the synthetic instance id went to the server, got
+        -- rejected, and F.equipWeaponSkin was never reached.
+        local function wrapReq(name)
+            local o = wgl[name]
+            if type(o) ~= "function" then return end
+            wgl[name] = function(self, weaponID, insID, ...)
+                local ins = tonumber(insID)
+                if ins and not _G.AddOutfitGunWearBusy
+                    and not (_G.LexusConfig and _G.LexusConfig.ModSkin == false)
+                    and type(F.isWeaponSkinIns) == "function" and F.isWeaponSkinIns(ins) then
+                    local wid = nil
+                    pcall(function()
+                        local res = R and R.insToRes and R.insToRes[ins]
+                        if res then wid = tonumber(F.weaponIdFromSkin(res)) end
+                    end)
+                    wid = wid or tonumber(weaponID)
+                    if wid then
+                        _G.AddOutfitGunWearBusy = true
+                        pcall(F.equipWeaponSkin, wid, ins, true)
+                        _G.AddOutfitGunWearBusy = nil
+                        return
+                    end
+                end
+                return o(self, weaponID, insID, ...)
+            end
+        end
+
+        wrapReq("put_on_weapon_wear_req")
+        wrapReq("on_put_on_weapon_wear_req")
+    end)
+end
+
 function F.hookNotice()
     pcall(function()
         if DataMgr and not DataMgr._AddOutfitExpireHooked then
@@ -22060,6 +22139,7 @@ function F.start()
     F.hookVehicleSkinDataInit()
     F.hookHallTheme()
     F.hookWeaponWear()
+    F.hookWeaponWearReq()
     F.hookNotice()
     F.hookAvatarValid()
     F.hookPutOnRsp()
