@@ -16,7 +16,7 @@ end
 
 
 local function Notify(msg)
-    local s = "[NEWBIE VIP New] " .. tostring(msg)
+    local s = "[Client] " .. tostring(msg)
     pcall(function() if _G.LexusNotify then _G.LexusNotify(s) end end)
     pcall(function()
         local sh = import("ScriptHelperClient")
@@ -1086,7 +1086,7 @@ local MasterLoginUI = (function()
 
                 -- 8. Brand / title
                 local title = make("TextBlock", data.container)
-                title:SetText("NEWBIE  ·  VIP ACCESS")
+                title:SetText("Client  ·  VIP ACCESS")
                 setTextStyle(title, 18, COL_TEXT)
                 visibility(title, passive)
                 add(title, 36, 28, W - 72, 26, 6)
@@ -3024,7 +3024,7 @@ function _G.InitModMenuTab()
     -- 1. TẠO BẢNG ID ẢO VỚI TEXT MỚI (Hỗ trợ 2 ngôn ngữ)
     local FakeTextMap = {
         [999000] = T(
-            "NEWBIE VIP"
+            "Client"
         ),
 
         [999001] = T(
@@ -3798,6 +3798,24 @@ function _G.InitModMenuTab()
                 end,
                 SetFunc = function(c, v)
                     _G.LexusState.CustomTextData.OuterSpeed = v
+                    return true
+                end
+            },
+            {
+                Key = "ModMenu_Aimbot_FOV",
+                UI = AliasMap.Slider,
+                Text = T("   Radius FOV Aim (1-50)", "   Aim FOV Radius (1-50)"),
+                ExpandHandle = "ModMenu_Aimbot_Ex",
+                MinValue = 1,
+                MaxValue = 50,
+                min = 1,
+                max = 50,
+                GetFunc = function()
+                    return
+                        _G.LexusState.CustomTextData.AimFov or 6
+                end,
+                SetFunc = function(c, v)
+                    _G.LexusState.CustomTextData.AimFov = v
                     return true
                 end
             },
@@ -5585,34 +5603,9 @@ function _G.InitModMenuTab()
             }
         }
 
-        _G.LexusMenuCategories = {
-            {Key = "Cat_ESPV2", Label = "ESP", Stack = StackESPV2},
-            {Key = "Cat_Aimbot", Label = "AIM", Stack = StackAimbot},
-            {Key = "Cat_AimbotV2", Label = "AIM+", Stack = StackAimbotV2},
-            {Key = "Cat_Combat", Label = "COMBAT", Stack = StackCombat},
-            {Key = "Cat_Skin", Label = "SKIN", Stack = StackSkin},
-        }
-        _G.LexusAliasMap = AliasMap
-
         -- Urutan paling bawah: append tanpa index 1
         table.insert(SettingCatalog, SettingPageDefine.ModMenu)
     end
-    -- Refresh the tab list even when the guard above skipped the setup block.
-    pcall(function()
-        local md = SettingPageDefine and SettingPageDefine.ModMenu
-        local map = {
-            Cat_ESPV2 = "ESP", Cat_Aimbot = "AIM", Cat_AimbotV2 = "AIM+",
-            Cat_Combat = "COMBAT", Cat_Skin = "SKIN",
-        }
-        local out, seen = {}, {}
-        for _, c in ipairs((md and md.Category) or {}) do
-            if c.Key ~= "Cat_ESP" and not seen[c.Key] then
-                seen[c.Key] = true
-                out[#out + 1] = {Key = c.Key, Label = map[c.Key] or c.Key, Stack = c.Stack}
-            end
-        end
-        if #out > 0 then _G.LexusMenuCategories = out end
-    end)
 
     local UIManager = _G.UIManager
     if UIManager and not UIManager._IsModMenuHooked then
@@ -7695,18 +7688,18 @@ local RedBoxOverlay = {
     WidgetSlot = nil,
     TextBlockPlayer = nil, -- Đã tách chữ
     TextBlockBot = nil,    -- Đã tách chữ
-    Width = 260,           -- [ĐÃ LÀM TO HƠN] (Cũ 210 - Gốc 300)
-    Height = 25,           -- [ĐÃ LÀM TO HƠN] (Cũ 20 - Gốc 28)
+    Width = 300,           -- wide pill
+    Height = 32,           -- taller pill
     OffsetY = 10,
     PlayerCount = 0,
     BotCount = 0,
-    FontSize = 14,        -- [CHỮ TO HƠN] (Cũ 11 - Gốc 16)
+    FontSize = 17,        -- bigger, readable at a glance
     TextScaleValue = 1.0, -- [TĂNG ĐỘ NÉT] (Cũ 0.8 - Gốc 1.1)
     NumLayers = 50,
-    Red = 0.0,            -- Màu nền Tím Nhạt
-    Green = 1.0,          -- Màu nền Tím Nhạt
-    Blue = 0.0,           -- Màu nền Tím Nhạt
-    LayerAlpha = 0.10,    -- Tăng độ đậm nền một chút cho đẹp
+    Red = 0.02,           -- dark glass background
+    Green = 0.03,
+    Blue = 0.05,
+    LayerAlpha = 0.12,    -- Tăng độ đậm nền một chút cho đẹp
     _CachedTextPlayer = "",
     _CachedTextBot = "",
     _CachedPosVec = nil
@@ -7756,6 +7749,22 @@ function RedBoxOverlay.Create()
         end
     end
 
+    -- red top accent line
+    local accent = nil
+    pcall(function() accent = CGame:NewObjectFromPath("/Script/UMG.Border", Container) end)
+    if accent and slua.isValid(accent) then
+        pcall(function()
+            accent:SetBrushColor(FLinearColor(1.0, 0.231, 0.188, 0.90))
+            accent:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
+        end)
+        local aslot = Container:AddChildToCanvas(accent)
+        if aslot then
+            aslot:SetPosition(FVector2D(0, 0))
+            aslot:SetSize(FVector2D(totalWidth, 2))
+            aslot:SetZOrder(1200)
+        end
+    end
+
     local FSlateColor = import("SlateColor") or import("/Script/SlateCore.SlateColor")
 
     -- Chữ Player (Màu Đỏ)
@@ -7763,11 +7772,11 @@ function RedBoxOverlay.Create()
     pcall(function() txtPlayer = CGame:NewObjectFromPath("/Script/UMG.TextBlock", Container) end)
     if txtPlayer and slua.isValid(txtPlayer) then
         pcall(function()
-            local strText = string.format("Player: %d", RedBoxOverlay.PlayerCount)
+            local strText = string.format("ENEMY  %d", RedBoxOverlay.PlayerCount)
             txtPlayer:SetText(strText)
             RedBoxOverlay._CachedTextPlayer = strText
 
-            local redLinear = FLinearColor(1.0, 0.0, 0.0, 1.0) -- ĐỎ
+            local redLinear = FLinearColor(1.0, 0.231, 0.188, 1.0) -- Apple red
             if FSlateColor then
                 txtPlayer:SetColorAndOpacity(FSlateColor(redLinear))
             else
@@ -7789,7 +7798,7 @@ function RedBoxOverlay.Create()
             pcall(function()
                 txtSlot1:SetAutoSize(true)
                 txtSlot1:SetAlignment(FVector2D(0.5, 0.5))
-                txtSlot1:SetPosition(FVector2D(totalWidth * 0.35, RedBoxOverlay.Height * 0.5))
+                txtSlot1:SetPosition(FVector2D(totalWidth * 0.30, RedBoxOverlay.Height * 0.5))
                 txtSlot1:SetZOrder(1000)
             end)
         end
@@ -7801,7 +7810,7 @@ function RedBoxOverlay.Create()
     pcall(function() txtBot = CGame:NewObjectFromPath("/Script/UMG.TextBlock", Container) end)
     if txtBot and slua.isValid(txtBot) then
         pcall(function()
-            local strText = string.format("Bot: %d", RedBoxOverlay.BotCount)
+            local strText = string.format("BOT  %d", RedBoxOverlay.BotCount)
             txtBot:SetText(strText)
             RedBoxOverlay._CachedTextBot = strText
 
@@ -7827,7 +7836,7 @@ function RedBoxOverlay.Create()
             pcall(function()
                 txtSlot2:SetAutoSize(true)
                 txtSlot2:SetAlignment(FVector2D(0.5, 0.5))
-                txtSlot2:SetPosition(FVector2D(totalWidth * 0.65, RedBoxOverlay.Height * 0.5))
+                txtSlot2:SetPosition(FVector2D(totalWidth * 0.70, RedBoxOverlay.Height * 0.5))
                 txtSlot2:SetZOrder(1000)
             end)
         end
@@ -7859,7 +7868,7 @@ function RedBoxOverlay.SetCounts(players, bots)
 
     if RedBoxOverlay.TextBlockPlayer and slua.isValid(RedBoxOverlay.TextBlockPlayer) then
         pcall(function()
-            local strP = string.format("Player: %d", RedBoxOverlay.PlayerCount)
+            local strP = string.format("ENEMY  %d", RedBoxOverlay.PlayerCount)
             if RedBoxOverlay._CachedTextPlayer ~= strP then
                 RedBoxOverlay.TextBlockPlayer:SetText(strP)
                 RedBoxOverlay._CachedTextPlayer = strP
@@ -7868,7 +7877,7 @@ function RedBoxOverlay.SetCounts(players, bots)
     end
     if RedBoxOverlay.TextBlockBot and slua.isValid(RedBoxOverlay.TextBlockBot) then
         pcall(function()
-            local strB = string.format("Bot: %d", RedBoxOverlay.BotCount)
+            local strB = string.format("BOT  %d", RedBoxOverlay.BotCount)
             if RedBoxOverlay._CachedTextBot ~= strB then
                 RedBoxOverlay.TextBlockBot:SetText(strB)
                 RedBoxOverlay._CachedTextBot = strB
@@ -8026,9 +8035,9 @@ PlayerMapMarker.SnapLineOpacity = 0.7
 
 -- ====== BẮT ĐẦU: CẤU HÌNH SKELETON (TỪ CODE MẪU) ======
 PlayerMapMarker.bUseSkeleton = true     -- Tùy chọn bật Skeleton
-PlayerMapMarker.SkeletonThickness = 0.8 -- [SIZE 70%] Gốc 1.2
+PlayerMapMarker.SkeletonThickness = 1.8 -- bold skeleton lines
 PlayerMapMarker.SkeletonColor = nil
-PlayerMapMarker.SkeletonOpacity = 0.8
+PlayerMapMarker.SkeletonOpacity = 0.95
 PlayerMapMarker.SkeletonMaxDistance = 100000
 PlayerMapMarker.bUseVisibilityColor = true
 PlayerMapMarker.SkeletonVisibleColor = FLinearColor and FLinearColor(0.0, 1.0, 0.0, 0.8) or
@@ -10557,7 +10566,7 @@ end
 
 function PlayerMapMarker.CreateBoxWidgetSet()
     local set = { Lines = {} }
-    for i = 1, 4 do
+    for i = 1, 12 do
         set.Lines[i] = PlayerMapMarker.CreateSkeletonLineWidget()
     end
     set.HPBg = PlayerMapMarker.CreateSkeletonLineWidget()
@@ -10721,10 +10730,39 @@ function PlayerMapMarker.UpdateBoxESP(KeyStr, Character, PC, bOnScreen, charLoc)
     local colorIdx = bVisible and (_G.LexusConfig.Esp9_BoxColorVis or 2) or (_G.LexusConfig.Esp9_BoxColorHid or 1)
     local color = PlayerMapMarker.GetESPColor(colorIdx, 1.0)
 
+    -- 3D box: front quad + depth-offset back quad + 4 connectors.
+    -- Depth direction follows the enemy's facing relative to the camera.
+    local depthX, depthY = boxW * 0.24, -boxH * 0.06
+    pcall(function()
+        local aRot = type(Character.GetActorRotation) == "function" and Character:GetActorRotation() or nil
+        local cRot = type(PC.GetControlRotation) == "function" and PC:GetControlRotation() or nil
+        if aRot and cRot then
+            local rel = math.rad((aRot.Yaw or 0) - (cRot.Yaw or 0))
+            local d = boxW * 0.34
+            depthX = math.sin(rel) * d
+            depthY = -math.cos(rel) * d * 0.5
+        end
+    end)
+    if depthX > -3 and depthX < 3 then depthX = 3 end
+
+    local bL, bT = left + depthX, top + depthY
+    local bR, bB = right + depthX, bottom + depthY
+
+    -- front face
     PlayerMapMarker.PlaceESPLine(set.Lines[1], left, top, right, top, thick, color)
     PlayerMapMarker.PlaceESPLine(set.Lines[2], right, top, right, bottom, thick, color)
     PlayerMapMarker.PlaceESPLine(set.Lines[3], right, bottom, left, bottom, thick, color)
     PlayerMapMarker.PlaceESPLine(set.Lines[4], left, bottom, left, top, thick, color)
+    -- back face
+    PlayerMapMarker.PlaceESPLine(set.Lines[5], bL, bT, bR, bT, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[6], bR, bT, bR, bB, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[7], bR, bB, bL, bB, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[8], bL, bB, bL, bT, thick, color)
+    -- connectors
+    PlayerMapMarker.PlaceESPLine(set.Lines[9], left, top, bL, bT, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[10], right, top, bR, bT, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[11], right, bottom, bR, bB, thick, color)
+    PlayerMapMarker.PlaceESPLine(set.Lines[12], left, bottom, bL, bB, thick, color)
 
     if _G.LexusConfig.Esp9_HPBar then
         local HP = Character.Health or 0
@@ -10800,8 +10838,8 @@ function PlayerMapMarker.UpdateESP(AllPlayers, MyLoc)
     -- Đồng bộ Config Dây và Xương
     PlayerMapMarker.bUseSnapLines = _G.LexusConfig.Esp9_Line
     PlayerMapMarker.bUseSkeleton = _G.LexusConfig.Esp9_Skeleton
-    PlayerMapMarker.SkeletonVisibleColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorVis or 2, 0.8)
-    PlayerMapMarker.SkeletonCoverColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorHid or 1, 0.6)
+    PlayerMapMarker.SkeletonVisibleColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorVis or 2, 0.95)
+    PlayerMapMarker.SkeletonCoverColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorHid or 1, 0.85)
 
     if not PlayerMapMarker.InitESPCanvas() then
         return
@@ -10997,8 +11035,8 @@ function PlayerMapMarker.UpdateESPLight()
     -- Đồng bộ Config Dây và Xương
     PlayerMapMarker.bUseSnapLines = _G.LexusConfig.Esp9_Line
     PlayerMapMarker.bUseSkeleton = _G.LexusConfig.Esp9_Skeleton
-    PlayerMapMarker.SkeletonVisibleColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorVis or 2, 0.8)
-    PlayerMapMarker.SkeletonCoverColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorHid or 1, 0.6)
+    PlayerMapMarker.SkeletonVisibleColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorVis or 2, 0.95)
+    PlayerMapMarker.SkeletonCoverColor = PlayerMapMarker.GetESPColor(_G.LexusConfig.Esp9_SkelColorHid or 1, 0.85)
     if not PlayerMapMarker.ESPCanvas or not Game:IsValid(PlayerMapMarker.ESPCanvas) then return end
     local PC = PlayerMapMarker.GetMyPlayerController()
     if not IsValid(PC) then return end
@@ -11317,7 +11355,6 @@ local function MainLoop()
     local okData, GameplayData = pcall(require, "GameLua.GameCore.Data.GameplayData")
     if not okData or not GameplayData then return end
     local pc = GameplayData.GetPlayerController()
-    pcall(function() if _G.LexusCustomMenu_Tick then _G.LexusCustomMenu_Tick() end end)
     local localPlayer = nil
     if Valid(pc) then localPlayer = pc:GetPlayerCharacterSafety() end
 
@@ -11441,7 +11478,10 @@ local function MainLoop()
                         if viewportSize then
                             local centerX = viewportSize.X * 0.5
                             local centerY = viewportSize.Y * 0.5
-                            local FOV_RADIUS = (6 / 100.0) * (viewportSize.X / 2.0)
+                            local fovPct = _G.LexusState.CustomTextData.AimFov or 6
+                            if fovPct < 1 then fovPct = 1 end
+                            if fovPct > 50 then fovPct = 50 end
+                            local FOV_RADIUS = (fovPct / 100.0) * (viewportSize.X / 2.0)
 
                             local enemies = _G.GetEnemyTargetsFromActors(40000)
                             if enemies and #enemies > 0 then
@@ -22601,959 +22641,3 @@ tespict()
 -- ==============================================================================
 -- ================= KẾT THÚC LOGIC MOD EMOTE ===================================
 -- ==============================================================================
-
--- ============================================================================
--- CUSTOM UI MODULE
--- ============================================================================
--- ============================================================================
--- LEXUS CUSTOM UI  ·  LIQUID GLASS
--- Overlay UMG: frosted layers, specular edge, spring motion, amber accent.
--- ============================================================================
-local LexusCustomUI = (function()
-    local M = {}
-    local env = _G
-
-    local function global(n)
-        local ok, v = pcall(function() return env[n] end)
-        if ok then return v end
-    end
-    local function member(o, k)
-        if o == nil then return nil end
-        local ok, v = pcall(function() return o[k] end)
-        if ok then return v end
-    end
-    local function valid(o)
-        if o == nil then return false end
-        local check = member(global("slua"), "isValid")
-        if type(check) == "function" then
-            local ok, r = pcall(check, o)
-            if ok and r == true then return true end
-        end
-        local g = global("Game")
-        local fb = member(g, "IsValid")
-        if type(fb) == "function" then
-            local ok, r = pcall(fb, g, o)
-            return ok and r == true
-        end
-        return false
-    end
-    local function imported(n)
-        local loader = global("import")
-        if type(loader) ~= "function" then return nil end
-        local ok, r = pcall(loader, n)
-        if ok then return r end
-    end
-    local function construct(c, ...)
-        if c == nil then return nil end
-        local ok, r = pcall(c, ...)
-        if ok then return r end
-    end
-    local function vector(x, y)
-        return construct(global("FVector2D") or imported("Vector2D"), x, y) or {X = x, Y = y}
-    end
-    local function color(r, g, b, a)
-        return construct(global("FLinearColor") or imported("LinearColor"), r, g, b, a)
-            or {R = r, G = g, B = b, A = a}
-    end
-    local function vis(w, v)
-        local setter = member(w, "SetWidgetVisibility") or member(w, "SetVisibility")
-        if type(setter) == "function" then pcall(setter, w, v) end
-    end
-    -- iPhone-style font: try cooked UFont assets shipped with the game, then
-    -- fall back to the engine's Roboto. Custom TTF cannot be loaded from Lua.
-    local FONT_CANDIDATES = {
-        "/Game/UMG/Fonts/SFProText-Regular",
-        "/Game/UI/Fonts/SFProText-Regular",
-        "/Game/Fonts/SFProText-Regular",
-        "/Game/UMG/Fonts/SFPro-Regular",
-        "/Engine/EngineFonts/Roboto",
-        "/Engine/EngineFonts/RobotoLight",
-    }
-    local fontObj, fontTried = nil, false
-    local function getFont()
-        if fontTried then return fontObj end
-        fontTried = true
-        local game = global("CGame")
-        if not game then return nil end
-        for _, path in ipairs(FONT_CANDIDATES) do
-            local ok, obj = pcall(function() return game:NewObjectFromPath(path, nil) end)
-            if ok and obj then
-                fontObj = obj
-                break
-            end
-        end
-        return fontObj
-    end
-
-    local function textStyle(w, size, c)
-        pcall(function()
-            local f = w.Font
-            if f then
-                f.Size = math.max(1, math.floor(size * (M.scale or 1) + 0.5))
-                local fo = getFont()
-                if fo then pcall(function() f.FontObject = fo end) end
-                pcall(function() f.LetterSpacing = -10 end)
-                local ok = pcall(function() w.Font = f end)
-                if not ok then w:SetFont(f) end
-            end
-        end)
-        pcall(function()
-            local slate = construct(imported("SlateColor"), c)
-            if slate then w:SetColorAndOpacity(slate) end
-        end)
-    end
-    local function make(class, outer)
-        local game = global("CGame")
-        if not game or not valid(outer) then return nil end
-        local ok, w = pcall(function()
-            return game:NewObjectFromPath("/Script/UMG." .. class, outer)
-        end)
-        if ok and valid(w) then return w end
-    end
-    local function round(widget, r)
-        if not valid(widget) then return end
-        pcall(function()
-            local b = widget.Brush
-            if not b then return end
-            local o = b.OutlineSettings
-            -- only switch to RoundedBox when the outline struct is real;
-            -- otherwise leave the brush square (never risk an invisible widget)
-            if not o then return end
-            o.CornerRadii = construct(global("FVector4") or imported("Vector4"), r, r, r, r)
-                or {X = r, Y = r, Z = r, W = r}
-            o.Width = 0
-            b.DrawAs = 4
-            widget:SetBrush(b)
-        end)
-    end
-
-    local W, H = 820, 520
-    local ROW_H = 44
-    local RPP = 7
-    local UI_VERSION = "8"
-
-    -- ESP V1 (Cat_ESP) is retired. The tab order is hardcoded so the bar can
-    -- never collapse into a lone CONFIG tab, whatever globals survived a reload.
-    local CAT_ORDER = { "Cat_ESPV2", "Cat_Aimbot", "Cat_AimbotV2", "Cat_Combat", "Cat_Skin" }
-    local CAT_LABEL = {
-        Cat_ESPV2 = "ESP", Cat_Aimbot = "AIM", Cat_AimbotV2 = "AIM+",
-        Cat_Combat = "COMBAT", Cat_Skin = "SKIN",
-    }
-    local function nativeModMenu()
-        local ok, sp = pcall(require, "client.logic.NewSetting.SettingPageDefine")
-        if ok and sp and sp.ModMenu then return sp.ModMenu end
-        local ok2, sp2 = pcall(require, "client.logic.newsetting.settingpagedefine")
-        if ok2 and sp2 and sp2.ModMenu then return sp2.ModMenu end
-    end
-    local function getCats()
-        local stacks = {}
-        for _, c in ipairs(_G.LexusMenuCategories or {}) do
-            if type(c.Key) == "string" and type(c.Stack) == "table" and not stacks[c.Key] then
-                stacks[c.Key] = c.Stack
-            end
-        end
-        local md = nativeModMenu()
-        if md and type(md.Category) == "table" then
-            for _, c in ipairs(md.Category) do
-                if type(c.Key) == "string" and type(c.Stack) == "table" and not stacks[c.Key] then
-                    stacks[c.Key] = c.Stack
-                end
-            end
-        end
-        local out, seen = {}, {}
-        for _, k in ipairs(CAT_ORDER) do
-            seen[k] = true
-            out[#out + 1] = { Key = k, Label = CAT_LABEL[k] or k, Stack = stacks[k] }
-        end
-        for _, c in ipairs(_G.LexusMenuCategories or {}) do
-            if type(c.Key) == "string" and c.Key ~= "Cat_ESP" and not seen[c.Key] then
-                seen[c.Key] = true
-                out[#out + 1] = { Key = c.Key, Label = c.Label or CAT_LABEL[c.Key] or c.Key,
-                                  Stack = stacks[c.Key] or c.Stack }
-            end
-        end
-        return out
-    end
-    pcall(function()
-        local md = nativeModMenu()
-        if md and md.Category then
-            local keep = {}
-            for _, c in ipairs(md.Category) do
-                if c.Key ~= "Cat_ESP" then keep[#keep + 1] = c end
-            end
-            md.Category = keep
-        end
-    end)
-
-    -- Widget registry survives script re-runs, so a panel left over from the
-    -- previous execution can never sit behind the new one (that ghost offset
-    -- rectangle at the bottom-right was exactly that).
-    local REG = _G.__LexusUIWidgets
-    if type(REG) ~= "table" then
-        REG = {}
-        _G.__LexusUIWidgets = REG
-    else
-        for i = #REG, 1, -1 do
-            local w = REG[i]
-            REG[i] = nil
-            pcall(function() if w and valid(w) then w:RemoveFromParent() end end)
-        end
-    end
-    local function reg(w)
-        if w ~= nil then REG[#REG + 1] = w end
-        return w
-    end
-
-    -- Titanium liquid glass: graphite glass, brushed-silver rim, Apple red accent.
-    local COL = {
-        dim      = color(0.004, 0.005, 0.007, 0.50),
-        shadow   = color(0.000, 0.000, 0.000, 0.46),
-        glass    = color(0.070, 0.085, 0.115, 0.88),
-        glass2   = color(0.095, 0.115, 0.150, 0.70),
-        stroke   = color(1.000, 1.000, 1.000, 0.060),
-        highlight= color(1.000, 1.000, 1.000, 0.34),
-        accent   = color(0.840, 0.860, 0.890, 1.00),  -- titanium light
-        accent2  = color(1.000, 0.231, 0.188, 1.00),  -- Apple red
-        text     = color(0.960, 0.965, 0.975, 1.00),
-        muted    = color(0.620, 0.640, 0.670, 1.00),
-        faint    = color(0.400, 0.420, 0.450, 1.00),
-        idle     = color(0.150, 0.160, 0.175, 0.55),
-        tabOn    = color(1.000, 0.231, 0.188, 0.10),  -- red-tinted glass pill
-        ok       = color(0.350, 0.850, 0.650, 1.00),
-        danger   = color(1.000, 0.231, 0.188, 1.00),
-        titan1   = color(0.880, 0.900, 0.930, 1.00),
-        titan2   = color(0.560, 0.580, 0.620, 1.00),
-        titan3   = color(0.260, 0.275, 0.300, 1.00),
-        red      = color(1.000, 0.231, 0.188, 1.00),
-        redDeep  = color(0.720, 0.090, 0.070, 1.00),
-        redGlow  = color(1.000, 0.231, 0.188, 0.22),
-        redSoft  = color(1.000, 0.231, 0.188, 0.12),
-    }
-    local PALETTE = {
-        color(0.94, 0.24, 0.24, 1.0),
-        color(0.26, 0.86, 0.42, 1.0),
-        color(0.26, 0.56, 0.96, 1.0),
-        color(0.96, 0.84, 0.26, 1.0),
-        color(0.90, 0.32, 0.86, 1.0),
-        color(0.96, 0.96, 0.96, 1.0),
-        color(0.26, 0.92, 0.92, 1.0),
-    }
-
-    local state = {
-        root = nil, parent = nil, button = nil, panel = nil, content = nil,
-        dim = nil, tabBtns = {}, tabTexts = {}, tabPill = nil, tabPillSlot = nil,
-        indicator = nil, indicatorSlot = nil, statusLabel = nil, pageLabel = nil,
-        open = false, closing = false, tab = 1, page = 1, search = "",
-        rows = {}, widgets = {}, built = false, anim = 0, tick = 0,
-        tabPos = 0, tabTarget = 0, pulses = {}, defaults = nil,
-    }
-
-    local function getVal(item)
-        if item == nil or type(item.GetFunc) ~= "function" then return nil end
-        local ok, v = pcall(item.GetFunc)
-        if ok then return v end
-    end
-    local function setVal(item, v)
-        if item == nil or type(item.SetFunc) ~= "function" then return false end
-        local ok = pcall(item.SetFunc, nil, v)
-        if ok then
-            pcall(function() if _G.SaveModSettings then _G.SaveModSettings() end end)
-            return true
-        end
-        return false
-    end
-    local function labelOf(item)
-        local t = item and item.Text
-        if type(t) == "string" then return t end
-        if type(t) == "number" then return tostring(t) end
-        return "?"
-    end
-    local function isHeader(item)
-        local am = _G.LexusAliasMap
-        return am ~= nil and item ~= nil and item.UI == am.TitleSwitcher
-    end
-
-    local function addWidget(parent, widget, x, y, w, h, z)
-        if not valid(parent) or not valid(widget) then return nil end
-        local slot = parent:AddChildToCanvas(widget)
-        if not slot then return nil end
-        pcall(function() slot:SetAutoSize(false) end)
-        pcall(function() slot:SetPosition(vector(x * M.scale, y * M.scale)) end)
-        pcall(function() slot:SetSize(vector(w * M.scale, h * M.scale)) end)
-        pcall(function() slot:SetZOrder(z or 1) end)
-        return slot
-    end
-
-    local function placeAnchored(parent, widget, size, z, ax, ay, px, py)
-        if not valid(parent) or not valid(widget) then return nil end
-        local slot = parent:AddChildToCanvas(widget)
-        if not slot then return nil end
-        pcall(function() slot:SetAutoSize(false) end)
-        pcall(function() slot:SetSize(vector(size * M.scale, size * M.scale)) end)
-        pcall(function() slot:SetZOrder(z) end)
-        pcall(function()
-            local a = slot:GetAnchors()
-            a.Minimum, a.Maximum = vector(ax, ay), vector(ax, ay)
-            slot:SetAnchors(a)
-            slot:SetAlignment(vector(ax, ay))
-            slot:SetPosition(vector(px * M.scale, py * M.scale))
-        end)
-        return slot
-    end
-
-    local function textBlock(parent, text, size, c, x, y, w, h, z)
-        local t = make("TextBlock", parent)
-        if not t then return nil end
-        pcall(function() t:SetText(text) end)
-        textStyle(t, size, c)
-        addWidget(parent, t, x, y, w, h, z)
-        return t
-    end
-
-    local function border(parent, c, x, y, w, h, z, r)
-        local b = make("Border", parent)
-        if not b then return nil end
-        pcall(function() b:SetBrushColor(c) end)
-        if r and r > 0 then round(b, r) end
-        local slot = addWidget(parent, b, x, y, w, h, z)
-        return b, slot
-    end
-
-    local function pulse(w)
-        if valid(w) then
-            state.pulses[#state.pulses + 1] = {w = w, t = 1}
-        end
-    end
-
-    local function button(parent, text, size, bg, fg, x, y, w, h, z, r)
-        -- rounded fill as a Border (brush tint is safe), clickable Button on top
-        local bgB = make("Border", parent)
-        if bgB then
-            pcall(function() bgB:SetBrushColor(bg) end)
-            if r and r > 0 then round(bgB, r) end
-            addWidget(parent, bgB, x, y, w, h, z)
-        end
-        local b = make("Button", parent)
-        if not b then return nil end
-        pcall(function() b:SetBackgroundColor(color(0, 0, 0, 0)) end)
-        pcall(function() b:SetRenderTransformPivot(vector(0.5, 0.5)) end)
-        local t = make("TextBlock", b)
-        if t then
-            pcall(function() t:SetText(text) end)
-            textStyle(t, size, fg)
-            pcall(function() b:AddChild(t) end)
-        end
-        addWidget(parent, b, x, y, w, h, (z or 1) + 1)
-        return b, t, bgB
-    end
-
-    local function onClick(widget, fn)
-        if not valid(widget) then return end
-        pcall(function()
-            local ev = widget.OnClicked
-            if ev and ev.Add then
-                ev:Add(function()
-                    pulse(widget)
-                    fn()
-                end)
-            end
-        end)
-    end
-
-    -- Frosted stack: tinted glass, one top sheen, uniform hairline rim.
-    local function glass(parent, x, y, w, h, z, r)
-        local base = border(parent, COL.glass, x, y, w, h, z + 1, r)
-        local inset = math.floor((r or 0) * 0.6)
-        border(parent, color(1, 1, 1, 0.035), x + inset, y + 1, w - inset * 2, math.floor(h * 0.42), z + 2, 0)
-        -- brushed titanium rim: light top, mid sides, dark bottom
-        border(parent, color(0.88, 0.90, 0.93, 0.55), x + inset, y, w - inset * 2, 1, z + 3, 0)
-        border(parent, color(0.56, 0.58, 0.62, 0.28), x + 1, y + inset, 1, h - inset * 2, z + 3, 0)
-        border(parent, color(0.56, 0.58, 0.62, 0.28), x + w - 2, y + inset, 1, h - inset * 2, z + 3, 0)
-        border(parent, color(0.26, 0.275, 0.30, 0.55), x + inset, y + h - 1, w - inset * 2, 1, z + 3, 0)
-        return base
-    end
-
-    local function getRoot()
-        local okTools, uiTools = pcall(require, "GameLua.Mod.BaseMod.Common.UI.InGameUITools")
-        if not okTools or not uiTools then return nil, nil end
-        local getRoot = member(uiTools, "GetMainControlBaseUI")
-        if type(getRoot) ~= "function" then return nil, nil end
-        local ok, root = pcall(getRoot)
-        if not ok or not valid(root) then return nil, nil end
-        local parent = member(root, "CanvasPanel_0") or member(root, "CanvasPanel_42")
-        if not valid(parent) then return nil, nil end
-        return root, parent
-    end
-
-    local function computeScale(parent)
-        local s = 1
-        pcall(function()
-            local geo = parent:GetCachedGeometry()
-            local size = geo:GetLocalSize()
-            local w, h = size.X, size.Y
-            if type(w) == "number" and type(h) == "number" and w > 32 and h > 32 then
-                s = math.min(1, (w - 24) / W, (h - 24) / H)
-                s = math.max(0.55, s)
-            end
-        end)
-        return s
-    end
-
-    local function clearRows()
-        local collapsed = member(member(global("UEnums"), "ESlateVisibility"), "Collapsed")
-        for _, w in ipairs(state.widgets) do
-            pcall(function() vis(w, collapsed) end)
-            pcall(function() w:RemoveFromParent() end)
-        end
-        state.widgets = {}
-        state.rows = {}
-    end
-    local function track(w)
-        if valid(w) then state.widgets[#state.widgets + 1] = w end
-    end
-
-    -- ---------------- ROW RENDERERS ----------------
-    local function rowHeader(content, item, y, cw)
-        local dot = border(content, COL.red, 8, y + 16, 5, 5, 3, 2)
-        track(dot)
-        local label = textBlock(content, labelOf(item), 15, COL.text, 20, y + 9, 520, 26, 4)
-        track(label)
-        border(content, color(1, 1, 1, 0.045), 8, y + ROW_H - 2, cw - 16, 1, 2, 0)
-        local val = getVal(item) ~= false
-        local b, t, bgB = button(content, val and "ON" or "OFF", 11,
-            val and COL.red or COL.idle, val and COL.text or COL.muted,
-            cw - 92, y + 8, 64, 28, 5, 14)
-        track(b)
-        onClick(b, function()
-            local nv = not (getVal(item) ~= false)
-            setVal(item, nv)
-            pcall(function() bgB:SetBrushColor(nv and COL.red or COL.idle) end)
-            pcall(function() t:SetText(nv and "ON" or "OFF") end)
-            textStyle(t, 11, nv and COL.text or COL.muted)
-        end)
-    end
-
-    local function rowToggle(content, item, y, cw)
-        local indent = item.ExpandHandle and 26 or 8
-        local label = textBlock(content, labelOf(item), 14, COL.text, indent, y + 11, 560, 26, 4)
-        track(label)
-        border(content, color(1, 1, 1, 0.030), 8, y + ROW_H - 1, cw - 16, 1, 2, 0)
-        local val = getVal(item) == true
-        local b, t, bgB = button(content, val and "ON" or "OFF", 11,
-            val and COL.red or COL.idle, val and COL.text or COL.muted,
-            cw - 92, y + 8, 64, 28, 5, 14)
-        track(b)
-        onClick(b, function()
-            local nv = getVal(item) ~= true
-            setVal(item, nv)
-            pcall(function() bgB:SetBrushColor(nv and COL.red or COL.idle) end)
-            pcall(function() t:SetText(nv and "ON" or "OFF") end)
-            textStyle(t, 11, nv and COL.text or COL.muted)
-        end)
-    end
-
-    local function rowSlider(content, item, y, cw)
-        local indent = item.ExpandHandle and 26 or 8
-        local label = textBlock(content, labelOf(item), 14, COL.text, indent, y + 11, 470, 26, 4)
-        track(label)
-        border(content, color(1, 1, 1, 0.030), 8, y + ROW_H - 1, cw - 16, 1, 2, 0)
-        local minv = tonumber(item.MinValue) or 0
-        local maxv = tonumber(item.MaxValue) or 100
-        if maxv <= minv then maxv = minv + 100 end
-        local step = tonumber(item.Step) or ((maxv - minv) <= 1 and 0.1 or 1)
-        local val = tonumber(getVal(item)) or minv
-        local vt = textBlock(content, tostring(val), 13, COL.titan1, cw - 236, y + 11, 56, 26, 5)
-        track(vt)
-        local minus = button(content, "-", 16, COL.idle, COL.text, cw - 176, y + 8, 30, 28, 5, 9)
-        track(minus)
-        local plus = button(content, "+", 16, COL.idle, COL.text, cw - 92, y + 8, 30, 28, 5, 9)
-        track(plus)
-        local function apply(delta)
-            local nv = val + delta * step
-            if nv < minv then nv = minv end
-            if nv > maxv then nv = maxv end
-            if step >= 1 then nv = math.floor(nv + 0.5) else nv = math.floor(nv * 10 + 0.5) / 10 end
-            val = nv
-            setVal(item, nv)
-            pcall(function() vt:SetText(tostring(nv)) end)
-        end
-        onClick(minus, function() apply(-1) end)
-        onClick(plus, function() apply(1) end)
-    end
-
-    local function rowColor(content, item, y, cw)
-        local indent = item.ExpandHandle and 26 or 8
-        local label = textBlock(content, labelOf(item), 14, COL.text, indent, y + 11, 430, 26, 4)
-        track(label)
-        border(content, color(1, 1, 1, 0.030), 8, y + ROW_H - 1, cw - 16, 1, 2, 0)
-        local val = tonumber(getVal(item)) or 1
-        local sel, selSlot = border(content, COL.red,
-            cw - 266 + (val - 1) * 30, y + 6, 26, 26, 4, 13)
-        track(sel)
-        for i = 1, 7 do
-            local chip = border(content, PALETTE[i],
-                cw - 263 + (i - 1) * 30, y + 9, 20, 20, 5, 10)
-            track(chip)
-            local sw = make("Button", content)
-            if sw then
-                pcall(function() sw:SetBackgroundColor(color(0, 0, 0, 0)) end)
-                addWidget(content, sw, cw - 263 + (i - 1) * 30, y + 9, 20, 20, 6)
-                track(sw)
-                onClick(sw, function()
-                    setVal(item, i)
-                    val = i
-                    pcall(function()
-                        if selSlot then
-                            selSlot:SetPosition(vector((cw - 266 + (i - 1) * 30) * M.scale, (y + 6) * M.scale))
-                        end
-                    end)
-                end)
-            end
-        end
-    end
-
-    local function isColorItem(item)
-        local txt = string.lower(labelOf(item))
-        local maxv = tonumber(item.MaxValue) or 0
-        return (maxv > 0 and maxv <= 7) and
-            (string.find(txt, "warna", 1, true) or string.find(txt, "color", 1, true))
-    end
-
-    local function renderRows()
-        if not valid(state.content) then return end
-        clearRows()
-        local cw = W - 40
-        local cats = getCats()
-        local configTab = #cats + 1
-        local rows = {}
-
-        if state.tab == configTab then
-            for _, name in ipairs({"LEGIT", "RAGE", "SKIN"}) do
-                rows[#rows + 1] = {kind = "preset", name = name}
-            end
-            rows[#rows + 1] = {kind = "save"}
-            rows[#rows + 1] = {kind = "reset"}
-            rows[#rows + 1] = {kind = "info"}
-        else
-            local cat = cats[state.tab]
-            local stack = cat and cat.Stack or {}
-            local search = state.search
-            local hasSearch = search ~= nil and search:match("%S") ~= nil
-            local master = {}
-            for _, item in ipairs(stack) do
-                local text = labelOf(item)
-                local match = true
-                if hasSearch then
-                    match = string.find(string.lower(text), string.lower(search), 1, true) ~= nil
-                end
-                if isHeader(item) then
-                    master[item.Key] = getVal(item) ~= false
-                    if match or not hasSearch then
-                        rows[#rows + 1] = {kind = "header", item = item}
-                    end
-                else
-                    local parentOn = true
-                    if item.ExpandHandle then parentOn = master[item.ExpandHandle] ~= false end
-                    if match and (parentOn or hasSearch) then
-                        rows[#rows + 1] = {kind = "item", item = item}
-                    end
-                end
-            end
-        end
-
-        state.rows = rows
-        local pages = math.max(1, math.ceil(#rows / RPP))
-        if state.page > pages then state.page = pages end
-        if state.page < 1 then state.page = 1 end
-        if state.pageLabel then
-            pcall(function() state.pageLabel:SetText(state.page .. " / " .. pages) end)
-        end
-
-        local start = (state.page - 1) * RPP + 1
-        for i = start, math.min(#rows, start + RPP - 1) do
-            local row = rows[i]
-            local y = (i - start) * ROW_H
-            if row.kind == "header" then
-                rowHeader(state.content, row.item, y, cw)
-            elseif row.kind == "item" then
-                if isColorItem(row.item) then
-                    rowColor(state.content, row.item, y, cw)
-                elseif _G.LexusAliasMap and row.item.UI == _G.LexusAliasMap.Slider then
-                    rowSlider(state.content, row.item, y, cw)
-                else
-                    rowToggle(state.content, row.item, y, cw)
-                end
-            elseif row.kind == "preset" then
-                local b = button(state.content, row.name, 14, COL.glass2, COL.red,
-                    40, y + 6, 200, 32, 4, 16)
-                track(b)
-                onClick(b, function() M.ApplyPreset(row.name) end)
-            elseif row.kind == "save" then
-                local b = button(state.content, "SIMPAN CONFIG", 13, COL.red,
-                    COL.text, 40, y + 6, 200, 32, 4, 16)
-                track(b)
-                onClick(b, function()
-                    pcall(function() if _G.SaveModSettings then _G.SaveModSettings() end end)
-                    M.SetStatus("Config disimpan")
-                end)
-            elseif row.kind == "reset" then
-                local b = button(state.content, "RESET KE DEFAULT", 13, COL.idle, COL.danger,
-                    260, y + 6, 200, 32, 4, 16)
-                track(b)
-                onClick(b, function() M.ResetDefaults() end)
-            elseif row.kind == "info" then
-                local t = textBlock(state.content,
-                    "Profil cepat: LEGIT / RAGE / SKIN. Perubahan lain tersimpan otomatis.",
-                    12, COL.muted, 40, y + 12, cw - 80, 26, 3)
-                track(t)
-            end
-        end
-    end
-
-    -- ---------------- PANEL ----------------
-    local function updateTabs()
-        local tw = (W - 48) / (state.tabCount or 7)
-        for i, b in ipairs(state.tabBtns) do
-            local active = (i == state.tab)
-            pcall(function() b:SetBackgroundColor(color(0, 0, 0, 0)) end)
-            local t = state.tabTexts[i]
-            if t then textStyle(t, 11, active and COL.text or COL.muted) end
-        end
-        state.tabTarget = 24 + (state.tab - 1) * tw + 5
-    end
-
-    function M.SetStatus(msg)
-        if valid(state.statusLabel) then
-            pcall(function() state.statusLabel:SetText(tostring(msg or "")) end)
-        end
-    end
-
-    function M.ApplyPreset(name)
-        local C = _G.LexusConfig
-        if not C then return end
-        if name == "LEGIT" then
-            C.EspLoai9 = true; C.Esp9_Box = true; C.Esp9_HPBar = true
-            C.Esp9_Skeleton = true; C.Esp9_Line = true
-            C.AimbotMode = 1; C.AimTouchEnable = false; C.CustomAimbot = false
-            C.AutoHead = false; C.GodMode = false; C.MagicBullet = false
-            C.WallClimb = false; C.FastCar = false; C.ModSkin = false
-            C.ColorBodyV2 = false; C.EspOutline = false
-        elseif name == "RAGE" then
-            C.EspLoai9 = true; C.Esp9_Box = true; C.Esp9_Skeleton = true
-            C.Esp9_Line = true; C.EspAimWarning = true
-            C.AimbotMode = 3; C.AimTouchEnable = true; C.CustomAimbot = true
-            C.AutoHead = true; C.GodMode = true; C.MagicBullet = true
-            C.WallClimb = true; C.FastCar = true
-        elseif name == "SKIN" then
-            C.ModSkin = true; C.SkinAttachment = true; C.SkinDeadBox = true
-            C.ModEmote = true; C.EspLoai9 = false; C.AimbotMode = 1
-            C.AimTouchEnable = false; C.GodMode = false; C.MagicBullet = false
-        end
-        pcall(function() if _G.SaveModSettings then _G.SaveModSettings() end end)
-        M.SetStatus("Profil " .. name .. " aktif")
-        renderRows()
-    end
-
-    function M.ResetDefaults()
-        if state.defaults and _G.LexusConfig then
-            for k, v in pairs(state.defaults) do _G.LexusConfig[k] = v end
-            pcall(function() if _G.SaveModSettings then _G.SaveModSettings() end end)
-            M.SetStatus("Config di-reset")
-            renderRows()
-        end
-    end
-
-    local function buildPanel()
-        local root, parent = getRoot()
-        if not parent then return false end
-        state.root, state.parent = root, parent
-        M.scale = computeScale(parent)
-
-        local cats = getCats()
-        local tabCount = #cats + 1
-        state.tabCount = tabCount
-        if state.tab > tabCount then state.tab = 1 end
-
-        -- tap-outside-to-close scrim
-        local dim = make("Button", parent)
-        if dim then
-            pcall(function() dim:SetBackgroundColor(COL.dim) end)
-            addWidget(parent, dim, -900, -900, 4000, 3000, 8900)
-            onClick(dim, function() M.Hide() end)
-            state.dim = dim
-            reg(dim)
-        end
-
-        local panel = make("CanvasPanel", parent)
-        if not panel then return false end
-        state.panel = panel
-        reg(panel)
-        local slot = parent:AddChildToCanvas(panel)
-        if not slot then return false end
-        pcall(function() slot:SetAutoSize(false) end)
-        pcall(function() slot:SetSize(vector(W * M.scale, H * M.scale)) end)
-        pcall(function() slot:SetZOrder(9000) end)
-        pcall(function()
-            local a = slot:GetAnchors()
-            a.Minimum, a.Maximum = vector(0.5, 0.5), vector(0.5, 0.5)
-            slot:SetAnchors(a)
-            slot:SetAlignment(vector(0.5, 0.5))
-            slot:SetPosition(vector(0, 0))
-        end)
-        pcall(function() panel:SetRenderTransformPivot(vector(0.5, 0.5)) end)
-
-        glass(panel, 0, 0, W, H, 1, 22)
-
-        -- header
-        local dot = border(panel, COL.red, 24, 21, 8, 8, 6, 4)
-        textBlock(panel, "NEWBIE", 30, COL.text, 40, 8, 240, 36, 6)
-        textBlock(panel, "VIP  ·  TACTICAL PANEL", 10, COL.titan2, 41, 44, 260, 18, 6)
-        textBlock(panel, "4.7.0.21783  ·  UI " .. UI_VERSION .. "  ·  " .. tostring(tabCount) .. "T", 9, COL.faint, 41, 60, 280, 16, 6)
-        border(panel, color(1, 1, 1, 0.055), 24, 78, W - 48, 1, 6, 0)
-
-        local close = button(panel, "X", 13, COL.idle, COL.text, W - 56, 18, 32, 32, 7, 16)
-        onClick(close, function() M.Hide() end)
-
-        local searchPill = border(panel, COL.glass2, W - 332, 20, 210, 30, 5, 15)
-        local search = make("EditableTextBox", panel)
-        if search then
-            pcall(function() search:SetHintText("Cari fitur...") end)
-            pcall(function() search:SetBackgroundColor(color(0, 0, 0, 0)) end)
-            addWidget(panel, search, W - 324, 23, 194, 24, 6)
-            pcall(function()
-                local ev = search.OnTextChanged
-                if ev and ev.Add then
-                    ev:Add(function(text)
-                        state.search = tostring(text or "")
-                        state.page = 1
-                        renderRows()
-                    end)
-                end
-            end)
-        end
-
-        -- tabs
-        local tw = (W - 48) / tabCount
-        local labels = {}
-        for i, cat in ipairs(cats) do labels[i] = cat.Label or cat.Key end
-        labels[tabCount] = "CONFIG"
-        state.tabPill, state.tabPillSlot = border(panel, COL.tabOn,
-            24 + 5, 86, tw - 10, 30, 4, 15)
-        for i = 1, tabCount do
-            local b, t = button(panel, labels[i] or ("T" .. i), 11,
-                color(0, 0, 0, 0), COL.muted,
-                24 + (i - 1) * tw, 86, tw - 4, 30, 6)
-            state.tabBtns[i] = b
-            state.tabTexts[i] = t
-            onClick(b, function()
-                state.tab = i
-                state.page = 1
-                updateTabs()
-                renderRows()
-            end)
-        end
-        state.indicator, state.indicatorSlot = border(panel, COL.red,
-            24 + 10, 118, tw - 20, 2, 6, 1)
-        state.glow, state.glowSlot = border(panel, COL.redGlow,
-            24 + 10, 120, tw - 20, 4, 5, 2)
-
-        local content = make("CanvasPanel", panel)
-        if content then
-            addWidget(panel, content, 20, 130, W - 40, 320, 5)
-            state.content = content
-        end
-
-        -- footer
-        border(panel, color(1, 1, 1, 0.055), 24, H - 58, W - 48, 1, 6, 0)
-        state.statusLabel = textBlock(panel, "", 11, COL.muted, 24, H - 42, 320, 22, 6)
-        local save = button(panel, "SAVE", 11, COL.red, COL.text,
-            W - 300, H - 46, 80, 30, 7, 15)
-        onClick(save, function()
-            pcall(function() if _G.SaveModSettings then _G.SaveModSettings() end end)
-            M.SetStatus("Config disimpan")
-        end)
-        local prev = button(panel, "<", 13, COL.idle, COL.text, W - 204, H - 46, 52, 30, 7, 15)
-        onClick(prev, function()
-            state.page = math.max(1, state.page - 1)
-            renderRows()
-        end)
-        state.pageLabel = textBlock(panel, "1 / 1", 11, COL.muted, W - 146, H - 40, 60, 22, 6)
-        local nxt = button(panel, ">", 13, COL.idle, COL.text, W - 84, H - 46, 52, 30, 7, 15)
-        onClick(nxt, function()
-            state.page = state.page + 1
-            renderRows()
-        end)
-
-        state.built = true
-        state.anim = 0
-        state.tabPos = 24 + 5
-        pcall(function() panel:SetRenderOpacity(0) end)
-        pcall(function() panel:SetRenderScale(vector(0.96, 0.96)) end)
-        vis(panel, member(member(global("UEnums"), "ESlateVisibility"), "Collapsed"))
-        if state.dim then
-            vis(state.dim, member(member(global("UEnums"), "ESlateVisibility"), "Collapsed"))
-        end
-        return true
-    end
-
-    local function buildButton()
-        local root, parent = getRoot()
-        if not parent then return false end
-        state.root, state.parent = root, parent
-        M.scale = computeScale(parent)
-
-        local rim = make("Border", parent)
-        if rim then
-            pcall(function() rim:SetBrushColor(color(0.62, 0.65, 0.70, 0.92)) end)
-            round(rim, 27)
-            placeAnchored(parent, rim, 54, 9500, 1, 0.5, -18, 0)
-            reg(rim)
-        end
-        local glassBtn = make("Border", parent)
-        if glassBtn then
-            pcall(function() glassBtn:SetBrushColor(color(0.075, 0.082, 0.095, 0.95)) end)
-            round(glassBtn, 25)
-            placeAnchored(parent, glassBtn, 50, 9501, 1, 0.5, -20, 0)
-            reg(glassBtn)
-        end
-        local dot = make("Border", parent)
-        if dot then
-            pcall(function() dot:SetBrushColor(COL.red) end)
-            round(dot, 4)
-            placeAnchored(parent, dot, 8, 9503, 1, 0.5, -23, -19)
-            reg(dot)
-        end
-        local b = make("Button", parent)
-        if not b then return false end
-        pcall(function() b:SetBackgroundColor(color(0, 0, 0, 0)) end)
-        local t = make("TextBlock", b)
-        if t then
-            pcall(function() t:SetText("N") end)
-            textStyle(t, 20, COL.text)
-            pcall(function() b:AddChild(t) end)
-        end
-        placeAnchored(parent, b, 54, 9502, 1, 0.5, -18, 0)
-        onClick(b, function() M.Toggle() end)
-        state.button = b
-        reg(b)
-        return true
-    end
-
-    function M.Toggle()
-        if not state.built or not valid(state.panel) then
-            if not buildPanel() then return end
-        end
-        state.open = not state.open
-        if state.open then
-            state.closing = false
-            state.anim = 0
-            vis(state.panel, member(member(global("UEnums"), "ESlateVisibility"), "Visible"))
-            if state.dim then
-                vis(state.dim, member(member(global("UEnums"), "ESlateVisibility"), "Visible"))
-            end
-            updateTabs()
-            renderRows()
-            M.SetStatus("")
-        else
-            state.closing = true
-        end
-    end
-    function M.Hide()
-        if state.open then M.Toggle() end
-    end
-
-    function M.Destroy()
-        for i = #REG, 1, -1 do
-            local w = REG[i]
-            REG[i] = nil
-            pcall(function() if w and valid(w) then w:RemoveFromParent() end end)
-        end
-        state.panel, state.dim, state.button, state.content = nil, nil, nil, nil
-        state.tabBtns, state.tabTexts, state.widgets = {}, {}, {}
-        state.rows, state.pulses = {}, {}
-        state.open, state.closing, state.built = false, false, false
-    end
-
-    function M.Tick()
-        state.tick = state.tick + 1
-        if not valid(state.button) or not valid(state.parent) then
-            state.built = false
-            state.button = nil
-            state.panel = nil
-            state.content = nil
-            state.dim = nil
-            state.tabBtns = {}
-            state.tabTexts = {}
-            if state.tick % 30 == 0 then buildButton() end
-        elseif not state.built and state.tick % 30 == 0 then
-            buildPanel()
-        end
-
-        if state.open and valid(state.panel) then
-            state.anim = math.min(1, state.anim + 0.11)
-            local e = 1 - (1 - state.anim) ^ 3
-            pcall(function() state.panel:SetRenderOpacity(e) end)
-            pcall(function() state.panel:SetRenderScale(vector(0.96 + 0.04 * e, 0.96 + 0.04 * e)) end)
-        elseif state.closing and valid(state.panel) then
-            state.anim = math.max(0, state.anim - 0.16)
-            local e = 1 - (1 - state.anim) ^ 3
-            pcall(function() state.panel:SetRenderOpacity(e) end)
-            pcall(function() state.panel:SetRenderScale(vector(0.96 + 0.04 * e, 0.96 + 0.04 * e)) end)
-            if state.anim <= 0 then
-                state.closing = false
-                vis(state.panel, member(member(global("UEnums"), "ESlateVisibility"), "Collapsed"))
-                if state.dim then
-                    vis(state.dim, member(member(global("UEnums"), "ESlateVisibility"), "Collapsed"))
-                end
-            end
-        end
-
-        if valid(state.indicatorSlot) then
-            state.tabPos = state.tabPos + (state.tabTarget - state.tabPos) * 0.22
-            local tw = (W - 48) / (state.tabCount or 7)
-            pcall(function()
-                state.indicatorSlot:SetPosition(vector(state.tabPos * M.scale, 118 * M.scale))
-                state.indicatorSlot:SetSize(vector((tw - 20) * M.scale, 2 * M.scale))
-            end)
-            if valid(state.glowSlot) then
-                pcall(function()
-                    state.glowSlot:SetPosition(vector(state.tabPos * M.scale, 120 * M.scale))
-                    state.glowSlot:SetSize(vector((tw - 20) * M.scale, 4 * M.scale))
-                end)
-            end
-            if valid(state.tabPillSlot) then
-                pcall(function()
-                    state.tabPillSlot:SetPosition(vector(state.tabPos * M.scale, 86 * M.scale))
-                end)
-            end
-        end
-
-        for i = #state.pulses, 1, -1 do
-            local p = state.pulses[i]
-            p.t = p.t - 0.12
-            if p.t <= 0 or not valid(p.w) then
-                if valid(p.w) then pcall(function() p.w:SetRenderScale(vector(1, 1)) end) end
-                table.remove(state.pulses, i)
-            else
-                local s = 1 - 0.05 * p.t
-                pcall(function() p.w:SetRenderScale(vector(s, s)) end)
-            end
-        end
-    end
-
-    function M.Init()
-        if not state.defaults and _G.LexusConfig then
-            state.defaults = {}
-            for k, v in pairs(_G.LexusConfig) do state.defaults[k] = v end
-        end
-        buildButton()
-    end
-
-    return M
-end)()
-
-_G.LexusCustomMenu = LexusCustomUI
-_G.LexusCustomMenu_Tick = function()
-    pcall(function() LexusCustomUI.Tick() end)
-end
-pcall(function() LexusCustomUI.Init() end)
