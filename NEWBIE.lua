@@ -3051,8 +3051,8 @@ function _G.InitModMenuTab()
         ),
 
         [999006] = T(
-            "ESP V2",
-            "ESP V2"
+            "ESP",
+            "ESP"
         )
     }
 
@@ -5635,6 +5635,17 @@ function _G.InitModMenuTab()
             return old_ShowUI(config, table_unpack(args, 1, n))
         end
         UIManager._IsModMenuHooked = true
+    end
+end
+
+-- Daftarkan tab menu langsung saat script load. Sebelumnya registrasi cuma
+-- terjadi kalau user nge-klik tombol di popup welcome; kalau popup ditutup,
+-- ESP/AIM/AIM+ tidak pernah muncul di Settings.
+do
+    local ok, err = pcall(function() _G.InitModMenuTab() end)
+    if not ok then
+        _G.ModMenuInitialized = nil
+        pcall(function() Notify("menu init gagal: " .. tostring(err)) end)
     end
 end
 
@@ -11420,6 +11431,7 @@ local function MainLoop()
 
     if _G.LexusConfig.UnlockFPS then InitializeGraphicsUnlock() end
     InitializeNativeESP()
+    pcall(function() if not _G.ModMenuInitialized then _G.InitModMenuTab() end end)
     ShowLexusVIPMenu()
 
     -- [GỌI LOGIC ESP ITEM VÀ VEHICLE VÀO VÒNG LẶP]
