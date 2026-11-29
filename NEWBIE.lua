@@ -7722,6 +7722,76 @@ local RedBoxOverlay = {
     _CachedPosVec = nil
 }
 
+RedBoxOverlay.PillMaxRows = 192
+
+-- The HUD canvas is not 1:1 with the screen. `_CanvasScaleY` is canvas units
+-- per screen pixel, so a strip must be `scale` units tall to land on exactly
+-- one device pixel. That is the whole anti-staircase lever.
+function RedBoxOverlay.LayoutPill()
+    local strips = RedBoxOverlay.PillStrips
+    if not strips or #strips == 0 then return end
+
+    local V2 = RedBoxOverlay._V2Ctor
+    if not V2 then
+        pcall(function() V2 = import("Vector2D") end)
+        V2 = V2 or FVector2D
+        RedBoxOverlay._V2Ctor = V2
+    end
+    if not V2 then return end
+
+    local w = RedBoxOverlay.Width
+    local h = RedBoxOverlay.Height
+    local r = h * 0.5
+
+    local k = PlayerMapMarker._CanvasScaleY or 1.0
+    if not k or k <= 0 then k = 1.0 end
+
+    local rows = math.floor(h / k + 0.5)
+    if rows < 8 then rows = 8 end
+    if rows > #strips then rows = #strips end
+    local rowH = h / rows
+
+    local fill = FLinearColor and FLinearColor(0.031, 0.035, 0.043, 0.80) or { R = 8, G = 9, B = 11, A = 204 }
+    local edge = FLinearColor and FLinearColor(0.031, 0.035, 0.043, 0.55) or { R = 8, G = 9, B = 11, A = 140 }
+
+    -- Exact mean of the semicircle across each row (integral form). Sampling
+    -- the midpoint leaves a half-step error on every row; the integral does
+    -- not, so the arc reads continuous instead of jagged at the tangent.
+    local du = 2.0 / rows
+    local fPrev = -math.pi * 0.25
+
+    for i = 1, #strips do
+        local s = strips[i]
+        if s and s.W and slua.isValid(s.W) then
+            if i > rows then
+                pcall(function() s.W:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+            else
+                local u = -1.0 + i * du
+                if u > 1.0 then u = 1.0 end
+                local sq = math.sqrt(math.max(0.0, 1.0 - u * u))
+                local fCur = 0.5 * (u * sq + math.asin(u))
+                local inset = (1.0 - (fCur - fPrev) / du) * r
+                fPrev = fCur
+
+                pcall(function()
+                    s.W:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
+                    s.W:SetBrushColor((i == 1 or i == rows) and edge or fill)
+                end)
+
+                if s.S then
+                    pcall(function()
+                        s.S:SetPosition(V2(inset, (i - 1) * rowH))
+                        s.S:SetSize(V2(math.max(1.0, w - inset * 2), rowH + 0.02))
+                    end)
+                end
+            end
+        end
+    end
+
+    RedBoxOverlay._PillRows = rows
+    RedBoxOverlay._PillScale = k
+end
+
 function RedBoxOverlay.Create()
     if RedBoxOverlay.MainContainer and slua.isValid(RedBoxOverlay.MainContainer) then return true end
 
@@ -7744,50 +7814,22 @@ function RedBoxOverlay.Create()
     local totalWidth = RedBoxOverlay.Width
     local pillH = RedBoxOverlay.Height
     local pillR = pillH * 0.5
-    -- 1px pitch. Rounded brushes do not exist in this build, so row count is
-    -- the only anti-alias lever: 32 rows over 32px reads as a curve, 14 does not.
-    local rows = math.max(8, math.floor(pillH + 0.5))
-    local rowH = pillH / rows
-    local pillFill = FLinearColor(0.02, 0.03, 0.05, 0.72)
-    local pillEdge = FLinearColor(0.02, 0.03, 0.05, 0.40)
 
-    -- Exact mean of the semicircle over each row (integral form), so the
-    -- silhouette error averages to zero instead of accumulating at the tangent.
-    local insets = {}
-    do
-        local du = 2.0 / rows
-        local fPrev = -math.pi * 0.25
-        for i = 1, rows do
-            local u = -1.0 + i * du
-            if u > 1.0 then u = 1.0 end
-            local s = math.sqrt(math.max(0.0, 1.0 - u * u))
-            local fCur = 0.5 * (u * s + math.asin(u))
-            insets[i] = 1.0 - (fCur - fPrev) / du
-            fPrev = fCur
-        end
-    end
-
-    for i = 1, rows do
-        local inset = insets[i] * pillR
-        local fill = (i == 1 or i == rows) and pillEdge or pillFill
-
+    -- Pool of strips, created once. LayoutPill() decides how many are used.
+    RedBoxOverlay.PillStrips = {}
+    for i = 1, (RedBoxOverlay.PillMaxRows or 192) do
         local border = nil
         pcall(function() border = CGame:NewObjectFromPath("/Script/UMG.Border", Container) end)
-
-        if border and slua.isValid(border) then
-            pcall(function()
-                border:SetBrushColor(fill)
-                border:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
-            end)
-
-            local slot = Container:AddChildToCanvas(border)
-            if slot then
-                slot:SetPosition(FVector2D(inset, (i - 1) * rowH))
-                slot:SetSize(FVector2D(math.max(1.0, totalWidth - inset * 2), rowH + 0.02))
-                pcall(function() slot:SetZOrder(1) end)
-            end
+        if not border or not slua.isValid(border) then break end
+        pcall(function() border:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+        local slot = Container:AddChildToCanvas(border)
+        if slot then
+            pcall(function() slot:SetAutoSize(false) end)
+            pcall(function() slot:SetZOrder(1) end)
+            RedBoxOverlay.PillStrips[#RedBoxOverlay.PillStrips + 1] = { W = border, S = slot }
         end
     end
+    pcall(RedBoxOverlay.LayoutPill)
 
     -- red top accent line
     local accent = nil
@@ -7943,6 +7985,10 @@ function RedBoxOverlay.UpdatePosition()
         end
         Slot:SetPosition(RedBoxOverlay._CachedPosVec)
     end)
+    local k = PlayerMapMarker._CanvasScaleY or 1.0
+    if math.abs((k or 1.0) - (RedBoxOverlay._PillScale or -1)) > 0.02 then
+        pcall(RedBoxOverlay.LayoutPill)
+    end
 end
 
 function RedBoxOverlay.Start()
@@ -7985,6 +8031,10 @@ function RedBoxOverlay.UpdatePosition()
         end
         Slot:SetPosition(RedBoxOverlay._CachedPosVec)
     end)
+    local k = PlayerMapMarker._CanvasScaleY or 1.0
+    if math.abs((k or 1.0) - (RedBoxOverlay._PillScale or -1)) > 0.02 then
+        pcall(RedBoxOverlay.LayoutPill)
+    end
 end
 
 function RedBoxOverlay.Start()
@@ -9880,43 +9930,87 @@ end
 
 -- Pill tanpa rounded brush: tumpukan strip horizontal, lebarnya di-inset
 -- pakai persamaan lingkaran, jadi siluetnya benar-benar kapsul.
+function PlayerMapMarker.GrowCapsule(obj, want)
+    if not obj or not obj.Canvas or not slua.isValid(obj.Canvas) then return end
+    if want > (obj.MaxRows or 96) then want = obj.MaxRows or 96 end
+    while obj.Rows < want do
+        local b = nil
+        pcall(function() b = CGame:NewObjectFromPath("/Script/UMG.Border", obj.Canvas) end)
+        if not b or not slua.isValid(b) then break end
+        pcall(function() b:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+        local slot = obj.Canvas:AddChildToCanvas(b)
+        if slot and slot.SetZOrder then pcall(function() slot:SetZOrder(obj.Z or 3) end) end
+        obj.Rows = obj.Rows + 1
+        obj.Strips[obj.Rows] = { W = b, S = slot }
+    end
+end
+
 function PlayerMapMarker.CreateCapsule(Canvas, rows, z)
     if not Canvas or not slua.isValid(Canvas) then return nil end
-    local obj = { Strips = {}, Rows = rows or 7, LastX = -99999, LastY = -99999, LastW = -1, LastH = -1 }
-    for i = 1, obj.Rows do
-        local b = nil
-        pcall(function() b = CGame:NewObjectFromPath("/Script/UMG.Border", Canvas) end)
-        if b and slua.isValid(b) then
-            pcall(function()
-                b:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
-            end)
-            local slot = Canvas:AddChildToCanvas(b)
-            if slot and slot.SetZOrder then pcall(function() slot:SetZOrder(z or 3) end) end
-            obj.Strips[i] = { W = b, S = slot }
-        end
-    end
+    local obj = {
+        Strips = {}, Rows = 0, MaxRows = rows or 96, Z = z or 3, Canvas = Canvas,
+        LastX = -99999, LastY = -99999, LastW = -1, LastH = -1
+    }
+    -- Grow on demand: a 20-player lobby must not pay for 96 borders up front.
+    PlayerMapMarker.GrowCapsule(obj, math.min(16, obj.MaxRows))
     return obj
 end
 
 function PlayerMapMarker.LayoutCapsule(obj, x, y, w, h, fill)
     if not obj then return end
-    local rowH = h / obj.Rows
+
+    local V2 = PlayerMapMarker._V2Ctor
+    if not V2 then
+        pcall(function() V2 = import("Vector2D") end)
+        V2 = V2 or FVector2D
+        PlayerMapMarker._V2Ctor = V2
+    end
+    if not V2 then return end
+
+    -- Same rule as the counter pill: one strip per DEVICE pixel, not per
+    -- canvas unit. The canvas is scaled, so a 1-unit strip can be 2+ px tall.
+    local k = PlayerMapMarker._CanvasScaleY or 1.0
+    if not k or k <= 0 then k = 1.0 end
+    local rows = math.floor(h / k + 0.5)
+    if rows < 6 then rows = 6 end
+    if rows > (obj.MaxRows or 96) then rows = obj.MaxRows or 96 end
+    if rows > obj.Rows then
+        PlayerMapMarker.GrowCapsule(obj, rows)
+        if rows > obj.Rows then rows = obj.Rows end
+    end
+    if rows < 1 then return end
+    local rowH = h / rows
     local r = h * 0.5
+
+    local du = 2.0 / rows
+    local fPrev = -math.pi * 0.25
     for i = 1, obj.Rows do
         local s = obj.Strips[i]
         if s and s.W and slua.isValid(s.W) then
-            local cy = (i - 0.5) * rowH - r
-            local t = math.min(1.0, math.abs(cy) / r)
-            local inset = r * (1.0 - math.sqrt(math.max(0.0, 1.0 - t * t)))
-            pcall(function() s.W:SetBrushColor(fill) end)
-            if s.S then
+            if i > rows then
+                pcall(function() s.W:SetWidgetVisibility(UEnums.ESlateVisibility.Collapsed) end)
+            else
+                local u = -1.0 + i * du
+                if u > 1.0 then u = 1.0 end
+                local sq = math.sqrt(math.max(0.0, 1.0 - u * u))
+                local fCur = 0.5 * (u * sq + math.asin(u))
+                local inset = (1.0 - (fCur - fPrev) / du) * r
+                fPrev = fCur
+
                 pcall(function()
-                    s.S:SetPosition(FVector2D(x + inset, y + (i - 1) * rowH))
-                    s.S:SetSize(FVector2D(math.max(1.0, w - inset * 2), rowH + 0.7))
+                    s.W:SetWidgetVisibility(UEnums.ESlateVisibility.SelfHitTestInvisible)
+                    s.W:SetBrushColor(fill)
                 end)
+                if s.S then
+                    pcall(function()
+                        s.S:SetPosition(V2(x + inset, y + (i - 1) * rowH))
+                        s.S:SetSize(V2(math.max(1.0, w - inset * 2), rowH + 0.02))
+                    end)
+                end
             end
         end
     end
+    obj.LastRows = rows
 end
 
 function PlayerMapMarker.HideCapsule(obj)
@@ -9940,51 +10034,73 @@ function PlayerMapMarker.UpdateNamePill(Widget, Text)
         return
     end
 
+    -- `FGeometry::LocalToAbsolute` is not exposed to slua in this build — the
+    -- ESP boxes avoid it too, using SlateBlueprintLibrary.AbsoluteToLocal. So
+    -- invert that instead:  A(p) = (p - origin) * k
+    --   => origin = -A(0) / k ,  k = (A(100) - A(0)) / 100
+    local SBL = PlayerMapMarker._SBL
+    if not SBL then
+        pcall(function() SBL = import("SlateBlueprintLibrary") or import("/Script/UMG.SlateBlueprintLibrary") end)
+        PlayerMapMarker._SBL = SBL
+    end
+    if not SBL or not SBL.AbsoluteToLocal then Widget._NPS = "no_sbl" return end
+
     local geo = nil
     pcall(function() geo = NT:GetCachedGeometry() end)
-    if not geo then return end
+    if not geo then Widget._NPS = "no_geo" return end
 
-    local pos, size = nil, nil
-    pcall(function() pos = geo:LocalToAbsolute(FVector2D(0, 0)) end)
-    pcall(function() size = geo:GetLocalSize() end)
-    if not pos or not size then return end
-    if (size.X or 0) < 1 or (size.Y or 0) < 1 then return end
+    local a0, a1, ls = nil, nil, nil
+    pcall(function() a0 = SBL.AbsoluteToLocal(geo, FVector2D(0, 0)) end)
+    pcall(function() a1 = SBL.AbsoluteToLocal(geo, FVector2D(100, 100)) end)
+    pcall(function() ls = geo:GetLocalSize() end)
+    if not a0 or not a1 or not ls then return end
+
+    local kx = (a1.X - a0.X) / 100
+    local ky = (a1.Y - a0.Y) / 100
+    if not kx or not ky then return end
+    if math.abs(kx) < 1e-6 or math.abs(ky) < 1e-6 then return end
+
+    local absX = -a0.X / kx
+    local absY = -a0.Y / ky
+    local absW = ls.X / math.abs(kx)
+    local absH = ls.Y / math.abs(ky)
+    if absW < 1 or absH < 1 then Widget._NPS = "tiny" return end
 
     local Canvas = PlayerMapMarker.ESPCanvas
     if not Canvas or not slua.isValid(Canvas) then return end
 
-    local ox, oy, sx, sy = 0, 0, 1, 1
-    pcall(function()
-        local cgeo = Canvas:GetCachedGeometry()
-        local cpos = cgeo:LocalToAbsolute(FVector2D(0, 0))
-        local csize = cgeo:GetLocalSize()
-        local vs = require("client.common.ui_util").GetViewportSize()
-        ox, oy = cpos.X, cpos.Y
-        if vs and vs.X > 0 and vs.Y > 0 then
-            if csize.X > 0 then sx = csize.X / vs.X end
-            if csize.Y > 0 then sy = csize.Y / vs.Y end
-        end
-    end)
+    -- Screen -> canvas, the exact mapping the boxes use.
+    local sx = PlayerMapMarker._CanvasScaleX or 1.0
+    local sy = PlayerMapMarker._CanvasScaleY or 1.0
+    local ox = PlayerMapMarker._CanvasOffsetX or 0.0
+    local oy = PlayerMapMarker._CanvasOffsetY or 0.0
 
     local padX, padY = 7, 3
-    local px = (pos.X - ox) * sx - padX
-    local py = (pos.Y - oy) * sy - padY
-    local pw = size.X * sx + padX * 2
-    local ph = size.Y * sy + padY * 2
+    local px = absX * sx + ox - padX
+    local py = absY * sy + oy - padY
+    local pw = absW * sx + padX * 2
+    local ph = absH * sy + padY * 2
 
     if not Widget._NamePill then
-        Widget._NamePill = PlayerMapMarker.CreateCapsule(Canvas, 18, 3)
+        -- z 1: the name container sits at z 2, so the pill must stay under it.
+        Widget._NamePill = PlayerMapMarker.CreateCapsule(Canvas, 96, 1)
     end
 
     local P = Widget._NamePill
+    if not P then return end
+
+    local kNow = PlayerMapMarker._CanvasScaleY or 1.0
     if math.abs(px - P.LastX) < 0.5 and math.abs(py - P.LastY) < 0.5
-        and math.abs(pw - P.LastW) < 0.5 and math.abs(ph - P.LastH) < 0.5 then
+        and math.abs(pw - P.LastW) < 0.5 and math.abs(ph - P.LastH) < 0.5
+        and math.abs((kNow or 1.0) - (P.LastK or -1)) < 0.02 then
         return
     end
     P.LastX, P.LastY, P.LastW, P.LastH = px, py, pw, ph
+    P.LastK = kNow
 
     local FLinearColor = import("LinearColor") or FLinearColor
-    PlayerMapMarker.LayoutCapsule(P, px, py, pw, ph, FLinearColor(0.02, 0.03, 0.05, 0.62))
+    Widget._NPS = "ok"
+    PlayerMapMarker.LayoutCapsule(P, px, py, pw, ph, FLinearColor(0.031, 0.035, 0.043, 0.62))
 end
 
 function PlayerMapMarker.UpdateESPText(Widget, Text)
@@ -10855,34 +10971,25 @@ function PlayerMapMarker.UpdateFovRing()
     local vs = ui_util.GetViewportSize()
     if not vs or not vs.X or vs.X <= 0 then return end
 
-    local Canvas = PlayerMapMarker.ESPCanvas
-    if not Canvas or not slua.isValid(Canvas) then return end
-
-    -- Canvas space is not screen pixels: the HUD canvas is stretched. Derive the
-    -- per-axis scale and counter it, otherwise the ring renders as an ellipse.
-    local cw, ch = vs.X, vs.Y
-    pcall(function()
-        local g = Canvas:GetCachedGeometry()
-        local sz = g:GetLocalSize()
-        if sz and sz.X > 0 and sz.Y > 0 then cw, ch = sz.X, sz.Y end
-    end)
-    local sx = cw / vs.X
-    local sy = ch / vs.Y
-    if not sx or sx <= 0 then sx = 1 end
-    if not sy or sy <= 0 then sy = 1 end
-
     local pct = _G.LexusState and _G.LexusState.CustomTextData and _G.LexusState.CustomTextData.AimFov or 6
     pct = tonumber(pct) or 6
     if pct < 1 then pct = 1 end
     if pct > 50 then pct = 50 end
 
-    local rScreen = (pct / 100.0) * (vs.X / 2.0)
-    local rx = rScreen * sx
-    local ry = rScreen * sy
+    -- Build the circle in SCREEN space, then push every point through the same
+    -- transform the ESP boxes use. That transform is non-uniform (the HUD
+    -- canvas is scaled per axis), so constructing the ring directly in canvas
+    -- units is exactly what tilted it.
+    local cxS, cyS = vs.X * 0.5, vs.Y * 0.5
+    local rS = (pct / 100.0) * (vs.X * 0.5)
+    local cx, cy = PlayerMapMarker.ScreenPixelToCanvasLocalRaw(nil, cxS, cyS)
+    local ex, ey = PlayerMapMarker.ScreenPixelToCanvasLocalRaw(nil, cxS + rS, cyS + rS)
+    local rx = math.abs(ex - cx)
+    local ry = math.abs(ey - cy)
+    if rx < 1 or ry < 1 then return end
+
     if math.abs(rx - R.Radius) < 0.4 and math.abs(ry - (R.RadiusY or -1)) < 0.4 then return end
     R.Radius, R.RadiusY = rx, ry
-
-    local cx, cy = cw * 0.5, ch * 0.5
     local n = #R.Items
     if n < 8 then return end
     local col = FLinearColor and FLinearColor(1.0, 0.231, 0.188, 0.60) or { R = 255, G = 59, B = 48, A = 153 }
@@ -10900,6 +11007,59 @@ function PlayerMapMarker.UpdateFovRing()
                 thick, col)
         end
     end
+
+    R.Frames = (R.Frames or 0) + 1
+    if R.Frames % 60 == 0 then pcall(PlayerMapMarker.WriteUiProbe) end
+end
+
+-- One-shot state dump so a broken visual can be diagnosed from a file instead
+-- of from screenshots: Saved/NEWBIE/ui_probe.txt
+function PlayerMapMarker.WriteUiProbe()
+    local R = PlayerMapMarker.FovRing or {}
+    local out = {}
+    local function add(k, v) out[#out + 1] = k .. " = " .. tostring(v) end
+
+    add("ring_on", _G.LexusConfig and _G.LexusConfig.AimFovRing)
+    add("metro_lock", _G.__LexusMetroLock)
+    add("ring_items", #(R.Items or {}))
+    add("ring_radius", tostring(R.Radius) .. " , " .. tostring(R.RadiusY))
+    add("ring_canvas_ok", R.Canvas ~= nil and Game:IsValid(R.Canvas))
+    add("esp_canvas_ok", PlayerMapMarker.ESPCanvas ~= nil and Game:IsValid(PlayerMapMarker.ESPCanvas))
+    add("scale", tostring(PlayerMapMarker._CanvasScaleX) .. " , " .. tostring(PlayerMapMarker._CanvasScaleY))
+    add("offset", tostring(PlayerMapMarker._CanvasOffsetX) .. " , " .. tostring(PlayerMapMarker._CanvasOffsetY))
+    add("aimfov", _G.LexusState and _G.LexusState.CustomTextData and _G.LexusState.CustomTextData.AimFov)
+    pcall(function()
+        local vs = require("client.common.ui_util").GetViewportSize()
+        add("viewport", tostring(vs.X) .. " , " .. tostring(vs.Y))
+    end)
+    add("pill_strips", RedBoxOverlay and RedBoxOverlay.PillStrips and #RedBoxOverlay.PillStrips)
+    add("pill_rows", RedBoxOverlay and RedBoxOverlay._PillRows)
+    add("pill_scale", RedBoxOverlay and RedBoxOverlay._PillScale)
+
+    local tally = {}
+    pcall(function()
+        for _, w in pairs(PlayerMapMarker.ESPWidgets or {}) do
+            local s = (type(w) == "table" and w._NPS) or "none"
+            tally[s] = (tally[s] or 0) + 1
+        end
+    end)
+    local parts = {}
+    for k, v in pairs(tally) do parts[#parts + 1] = k .. ":" .. v end
+    add("namepill_state", table.concat(parts, " "))
+
+    local txt = table.concat(out, "\n")
+    for _, path in ipairs({
+        "ShadowTrackerExtra/Saved/NEWBIE/ui_probe.txt",
+        "/Documents/ShadowTrackerExtra/Saved/NEWBIE/ui_probe.txt",
+    }) do
+        local f
+        pcall(function() f = io.open(path, "w") end)
+        if f then
+            pcall(function() f:write(txt) f:close() end)
+            return path
+        end
+    end
+    return nil
 end
 
 function PlayerMapMarker.StartFovRing()
