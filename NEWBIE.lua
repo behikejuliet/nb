@@ -13666,10 +13666,22 @@ do
         return bag
     end
 
+    -- Hanya field mode yang boleh memutuskan lock. Full dump tetap ditulis ke
+    -- mode_probe.txt, tapi nickname player yang kebetulan mengandung "metro"
+    -- nggak boleh bikin semua fitur mati di mode lain.
+    local MODE_KEYS = {
+        GameModeID = true, GameModeId = true, ModeID = true, ModeId = true,
+        MatchMode = true, ModeType = true, SubMode = true, GameMode = true,
+        MapID = true, MapId = true, GameModeType = true, BattleMode = true,
+    }
+
     local function findMetro(bag)
         for k, v in pairs(bag) do
-            local s = tostring(v)
-            if s:lower():find("metro", 1, true) then return s end
+            local leaf = tostring(k):match("([%w_]+)$") or ""
+            if MODE_KEYS[leaf] then
+                local s = tostring(v)
+                if s:lower():find("metro", 1, true) then return s end
+            end
         end
         return nil
     end
